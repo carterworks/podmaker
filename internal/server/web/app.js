@@ -217,13 +217,13 @@
       : dateWithYear.format(date);
   }
 
-  function schedulePoll() {
+  function schedulePoll(delay) {
     window.clearTimeout(pollTimer);
     const active = state.episodes.some(
       (episode) => episode.status === "queued" || episode.status === "working"
     );
-    const delay = document.hidden ? 30000 : active ? 2000 : 15000;
-    pollTimer = window.setTimeout(() => load({ silent: true }), delay);
+    const wait = typeof delay === "number" ? delay : document.hidden ? 30000 : active ? 2000 : 15000;
+    pollTimer = window.setTimeout(() => load({ silent: true }), wait);
   }
 
   function toast(message, kind = "success") {
@@ -296,8 +296,10 @@
 
     try {
       await request(`/api/episodes/${encodeURIComponent(id)}`, { method: "DELETE" });
+      state.episodes = state.episodes.filter((episode) => episode.id !== id);
+      render();
+      schedulePoll(1000);
       toast("Episode removed.");
-      await load({ silent: true });
     } catch (error) {
       toast(error.message || "Couldn't remove that episode.", "error");
     }
@@ -305,9 +307,13 @@
 
   async function retryEpisode(id) {
     try {
-      await request(`/api/episodes/${encodeURIComponent(id)}/retry`, { method: "POST" });
+      const episode = await request(`/api/episodes/${encodeURIComponent(id)}/retry`, {
+        method: "POST",
+      });
+      state.episodes = state.episodes.map((item) => (item.id === episode.id ? episode : item));
+      render();
+      schedulePoll(1000);
       toast("Retrying episode.");
-      await load({ silent: true });
     } catch (error) {
       toast(error.message || "Couldn't retry that episode.", "error");
     }
@@ -323,14 +329,16 @@
 
     setAdding(true);
     try {
-      await request("/api/episodes", {
+      const episode = await request("/api/episodes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url }),
       });
+      state.episodes = [episode, ...state.episodes.filter((item) => item.id !== episode.id)];
+      render();
+      schedulePoll(1000);
       ui.input.value = "";
       toast("Episode added. Downloading now.");
-      await load({ silent: true });
       ui.input.focus();
     } catch (error) {
       toast(error.message || "Couldn't add that video.", "error");
