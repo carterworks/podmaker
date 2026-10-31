@@ -1,0 +1,89 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"PORT", "DATA_DIR", "PUBLIC_BASE_URL", "FEED_TOKEN",
+		"PODCAST_TITLE", "PODCAST_DESCRIPTION", "PODCAST_AUTHOR",
+		"PODCAST_EMAIL", "PODCAST_LANGUAGE", "PODCAST_CATEGORY", "YTDLP_PATH",
+	} {
+		t.Setenv(key, "")
+	}
+}
+
+func TestDefaultsAndTokenPersistence(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATA_DIR", filepath.Join(t.TempDir(), "data"))
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Port != "8080" || cfg.Title != "PodMaker" || cfg.Language != "en-us" {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	if len(cfg.Token) < 16 {
+		t.Fatalf("token too short: %q", cfg.Token)
+	}
+
+	tokenPath := filepath.Join(cfg.DataDir, "feed-token")
+	info, err := os.Stat(tokenPath)
+	if err != nil {
+		t.Fatalf("token file: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("token mode = %o, want 600", info.Mode().Perm())
+	}
+
+	again, err := Load()
+	if err != nil {
+		t.Fatalf("second Load: %v", err)
+	}
+	if again.Token != cfg.Token {
+		t.Fatalf("token changed: %q -> %q", cfg.Token, again.Token)
+	}
+}
+
+func TestExplicitTokenAndBaseURL(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("FEED_TOKEN", "my-secret-token")
+	t.Setenv("PUBLIC_BASE_URL", "https://pod.example.com/")
+	t.Setenv("PODCAST_TITLE", "My Show")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Token != "my-secret-token" {
+		t.Fatalf("token = %q", cfg.Token)
+	}
+	if cfg.PublicBaseURL != "https://pod.example.com" {
+		t.Fatalf("base URL = %q", cfg.PublicBaseURL)
+	}
+	if cfg.Title != "My Show" {
+		t.Fatalf("title = %q", cfg.Title)
+	}
+}
+
+func TestInvalidTokenAndBaseURL(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("FEED_TOKEN", "short")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "FEED_TOKEN") {
+		t.Fatalf("expected token error, got %v", err)
+	}
+
+	t.Setenv("FEED_TOKEN", "valid-token")
+	t.Setenv("PUBLIC_BASE_URL", "not a url")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PUBLIC_BASE_URL") {
+		t.Fatalf("expected base URL error, got %v", err)
+	}
+}
