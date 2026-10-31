@@ -19,13 +19,22 @@ docker run -d \
   --name podmaker \
   --restart unless-stopped \
   -p 8080:8080 \
-  -v "$PWD/podmaker-data:/data" \
+  -v podmaker-data:/data \
   -e PUBLIC_BASE_URL="http://localhost:8080" \
   -e PODCAST_TITLE="My Private Podcast" \
   ghcr.io/carterworks/podmaker:latest
 ```
 
 Open <http://localhost:8080> and copy the feed URL from the page.
+
+The named volume keeps data across container replacements. To use a host
+directory instead, the container needs write access as UID/GID 10001:
+
+```sh
+mkdir -p podmaker-data
+sudo chown -R 10001:10001 podmaker-data
+docker run ... -v "$PWD/podmaker-data:/data" ...
+```
 
 `PUBLIC_BASE_URL` is the address podcast clients will use. Set it to your
 public HTTPS URL when deploying behind a reverse proxy. If you leave it unset,
@@ -143,7 +152,7 @@ Build the container locally with:
 
 ```sh
 docker build -t podmaker .
-docker run --rm -p 8080:8080 -v "$PWD/podmaker-data:/data" podmaker
+docker run --rm -p 8080:8080 -v podmaker-dev:/data podmaker
 ```
 
 The image downloads the latest yt-dlp release at build time. yt-dlp changes

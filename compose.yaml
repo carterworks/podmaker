@@ -6,10 +6,17 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./data:/data
+      - podmaker-data:/data
+      # For a visible host directory, run
+      #   mkdir -p data && sudo chown -R 10001:10001 data
+      # and replace the line above with:
+      # - ./data:/data
     environment:
       PUBLIC_BASE_URL: https://pod.example.com
       PODCAST_TITLE: My Private Podcast
       PODCAST_AUTHOR: Your Name
       # PODCAST_EMAIL: you@example.com
       # FEED_TOKEN: choose-your-own-secret
+
+volumes:
+  podmaker-data:
