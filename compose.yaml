@@ -1,0 +1,15 @@
+services:
+  podmaker:
+    image: ghcr.io/carterworks/podmaker:latest
+    container_name: podmaker
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      PUBLIC_BASE_URL: https://pod.example.com
+      PODCAST_TITLE: My Private Podcast
+      PODCAST_AUTHOR: Your Name
+      # PODCAST_EMAIL: you@example.com
+      # FEED_TOKEN: choose-your-own-secret
