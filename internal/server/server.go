@@ -1,11 +1,16 @@
-// Package server exposes the control panel, private feed, and audio files.
+// Package server exposes the control panel, private feeds, and audio files.
 package server
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -16,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/feed"
@@ -25,14 +31,16 @@ import (
 //go:embed web
 var webAssets embed.FS
 
+const (
+	maxFeedFormSize = 8 << 20
+	maxArtworkSize  = 5 << 20
+)
+
 type Config struct {
-	Title         string
-	Description   string
 	Author        string
 	Email         string
 	Language      string
 	Category      string
-	Token         string
 	PublicBaseURL string
 }
 
@@ -45,8 +53,19 @@ type Server struct {
 	mux    *http.ServeMux
 }
 
+type feedView struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	FeedURL      string `json:"feedUrl"`
+	ImageURL     string `json:"imageUrl,omitempty"`
+	ArtworkURL   string `json:"artworkUrl,omitempty"`
+	EpisodeCount int    `json:"episodeCount"`
+}
+
 type episodeView struct {
 	ID              string       `json:"id"`
+	FeedID          string       `json:"feedId"`
 	SourceURL       string       `json:"sourceUrl"`
 	Title           string       `json:"title"`
 	Author          string       `json:"author,omitempty"`
@@ -60,11 +79,20 @@ type episodeView struct {
 }
 
 type stateResponse struct {
-	Title       string        `json:"title"`
-	Description string        `json:"description"`
-	Author      string        `json:"author"`
-	FeedURL     string        `json:"feedUrl"`
-	Episodes    []episodeView `json:"episodes"`
+	Feeds    []feedView    `json:"feeds"`
+	Episodes []episodeView `json:"episodes"`
+}
+
+type artworkUpload struct {
+	data []byte
+	ext  string
+}
+
+type feedForm struct {
+	title         string
+	description   string
+	artwork       *artworkUpload
+	removeArtwork bool
 }
 
 func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logger) (*Server, error) {
@@ -88,6 +116,8 @@ func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logg
 		fmt.Fprintln(w, "ok")
 	})
 	s.mux.HandleFunc("GET /api/state", s.handleState)
+	s.mux.HandleFunc("POST /api/feeds", s.handleCreateFeed)
+	s.mux.HandleFunc("PUT /api/feeds/{id}", s.handleUpdateFeed)
 	s.mux.HandleFunc("POST /api/episodes", s.handleAddEpisode)
 	s.mux.HandleFunc("DELETE /api/episodes/{id}", s.handleDeleteEpisode)
 	s.mux.HandleFunc("POST /api/episodes/{id}/retry", s.handleRetryEpisode)
@@ -99,7 +129,7 @@ func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logg
 }
 
 func (s *Server) Handler() http.Handler {
-	return recoverer(s.logger, securityHeaders(s.mux))
+	return recoverer(s.logger, securityHeaders(mutationGuard(s.mux)))
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +162,206 @@ func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
-	s.writeState(w, r)
+	feeds := s.store.ListFeeds()
+	feedViews := make([]feedView, 0, len(feeds))
+	feedsByID := make(map[string]store.Feed, len(feeds))
+	for _, f := range feeds {
+		feedsByID[f.ID] = f
+		feedViews = append(feedViews, s.feedView(r, f))
+	}
+
+	episodes := s.store.List()
+	episodeViews := make([]episodeView, 0, len(episodes))
+	for _, ep := range episodes {
+		token := ""
+		if f, ok := feedsByID[ep.FeedID]; ok {
+			token = f.Token
+		}
+		episodeViews = append(episodeViews, s.episodeView(ep, token))
+	}
+
+	s.writeJSON(w, http.StatusOK, stateResponse{
+		Feeds:    feedViews,
+		Episodes: episodeViews,
+	})
+}
+
+func (s *Server) handleCreateFeed(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readFeedForm(w, r)
+	if !ok {
+		return
+	}
+
+	feed, err := s.store.AddFeed(store.Feed{
+		Title:       form.title,
+		Description: form.description,
+		Author:      s.cfg.Author,
+		Email:       s.cfg.Email,
+		Language:    s.cfg.Language,
+		Category:    s.cfg.Category,
+	})
+	if err != nil {
+		s.internalError(w, "create feed", err)
+		return
+	}
+
+	if form.artwork != nil {
+		imageFile, err := s.saveFeedArtwork(feed.ID, form.artwork)
+		if err != nil {
+			s.internalError(w, "save feed artwork", err)
+			return
+		}
+		feed, err = s.store.UpdateFeed(feed.ID, func(f *store.Feed) {
+			f.ImageFile = imageFile
+		})
+		if err != nil {
+			s.removeImageFile(imageFile)
+			s.internalError(w, "attach feed artwork", err)
+			return
+		}
+	}
+
+	s.logger.Info("feed created", "id", feed.ID, "title", feed.Title)
+	s.writeJSON(w, http.StatusCreated, s.feedView(r, feed))
+}
+
+func (s *Server) handleUpdateFeed(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	existing, ok := s.store.GetFeed(id)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	form, ok := s.readFeedForm(w, r)
+	if !ok {
+		return
+	}
+
+	newImage := existing.ImageFile
+	newFile := ""
+	if form.artwork != nil {
+		imageFile, err := s.saveFeedArtwork(existing.ID, form.artwork)
+		if err != nil {
+			s.internalError(w, "save feed artwork", err)
+			return
+		}
+		newFile = imageFile
+		newImage = imageFile
+	} else if form.removeArtwork {
+		newImage = ""
+	}
+
+	updated, err := s.store.UpdateFeed(id, func(f *store.Feed) {
+		f.Title = form.title
+		f.Description = form.description
+		f.ImageFile = newImage
+	})
+	if err != nil {
+		if newFile != "" {
+			s.removeImageFile(newFile)
+		}
+		s.internalError(w, "update feed", err)
+		return
+	}
+
+	if existing.ImageFile != "" && existing.ImageFile != updated.ImageFile {
+		s.removeImageFile(existing.ImageFile)
+	}
+
+	s.logger.Info("feed updated", "id", updated.ID, "title", updated.Title)
+	s.writeJSON(w, http.StatusOK, s.feedView(r, updated))
+}
+
+func (s *Server) readFeedForm(w http.ResponseWriter, r *http.Request) (feedForm, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFeedFormSize)
+	if err := r.ParseMultipartForm(maxFeedFormSize); err != nil {
+		http.Error(w, "invalid feed form", http.StatusBadRequest)
+		return feedForm{}, false
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+
+	form := feedForm{
+		title:         strings.TrimSpace(r.FormValue("title")),
+		description:   strings.TrimSpace(r.FormValue("description")),
+		removeArtwork: r.FormValue("removeArtwork") == "true",
+	}
+	if form.title == "" {
+		http.Error(w, "title is required", http.StatusBadRequest)
+		return feedForm{}, false
+	}
+	if utf8.RuneCountInString(form.title) > 200 {
+		http.Error(w, "title is too long", http.StatusBadRequest)
+		return feedForm{}, false
+	}
+	if utf8.RuneCountInString(form.description) > 4000 {
+		http.Error(w, "description is too long", http.StatusBadRequest)
+		return feedForm{}, false
+	}
+
+	artwork, err := readArtwork(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return feedForm{}, false
+	}
+	form.artwork = artwork
+	return form, true
+}
+
+func readArtwork(r *http.Request) (*artworkUpload, error) {
+	file, header, err := r.FormFile("artwork")
+	if errors.Is(err, http.ErrMissingFile) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.New("could not read artwork")
+	}
+	defer file.Close()
+
+	if header.Size > maxArtworkSize {
+		return nil, errors.New("artwork must be 5 MB or smaller")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxArtworkSize+1))
+	if err != nil {
+		return nil, errors.New("could not read artwork")
+	}
+	if len(data) > maxArtworkSize {
+		return nil, errors.New("artwork must be 5 MB or smaller")
+	}
+
+	ext := ""
+	switch http.DetectContentType(data) {
+	case "image/jpeg":
+		ext = ".jpg"
+	case "image/png":
+		ext = ".png"
+	default:
+		return nil, errors.New("artwork must be a JPEG or PNG image")
+	}
+	if _, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil {
+		return nil, errors.New("artwork must be a valid JPEG or PNG image")
+	}
+	return &artworkUpload{data: data, ext: ext}, nil
+}
+
+func (s *Server) saveFeedArtwork(feedID string, upload *artworkUpload) (string, error) {
+	suffix, err := store.NewID()
+	if err != nil {
+		return "", err
+	}
+	name := "feed-" + feedID + "-" + suffix + upload.ext
+	if err := os.WriteFile(filepath.Join(s.store.ImageDir(), name), upload.data, 0o644); err != nil {
+		return "", fmt.Errorf("write artwork: %w", err)
+	}
+	return name, nil
+}
+
+func (s *Server) removeImageFile(name string) {
+	if name == "" || filepath.Base(name) != name {
+		return
+	}
+	os.Remove(filepath.Join(s.store.ImageDir(), name))
 }
 
 func (s *Server) handleAddEpisode(w http.ResponseWriter, r *http.Request) {
@@ -142,20 +371,28 @@ func (s *Server) handleAddEpisode(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	var req struct {
-		URL string `json:"url"`
+		URL    string `json:"url"`
+		FeedID string `json:"feedId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
+
+	feed, ok := s.chooseFeed(req.FeedID)
+	if !ok {
+		http.Error(w, "feed not found", http.StatusBadRequest)
+		return
+	}
+
 	canonical, err := download.CanonicalURL(req.URL)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	for _, ep := range s.store.List() {
+	for _, ep := range s.store.ListByFeed(feed.ID) {
 		if ep.SourceURL == canonical && ep.Status != store.StatusFailed {
-			http.Error(w, "that video is already in your feed", http.StatusConflict)
+			http.Error(w, "that video is already in this feed", http.StatusConflict)
 			return
 		}
 	}
@@ -167,6 +404,7 @@ func (s *Server) handleAddEpisode(w http.ResponseWriter, r *http.Request) {
 	}
 	ep := store.Episode{
 		ID:        id,
+		FeedID:    feed.ID,
 		SourceURL: canonical,
 		Published: time.Now().UTC(),
 		Status:    store.StatusQueued,
@@ -176,8 +414,22 @@ func (s *Server) handleAddEpisode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.worker.Enqueue(id)
-	s.logger.Info("episode queued", "id", id, "url", canonical)
-	s.writeJSON(w, http.StatusAccepted, s.view(r, ep))
+	s.logger.Info("episode queued", "id", id, "feed_id", feed.ID, "url", canonical)
+	s.writeJSON(w, http.StatusAccepted, s.episodeView(ep, feed.Token))
+}
+
+// chooseFeed uses the requested feed, or the oldest feed when the request
+// comes from a client written before feeds existed.
+func (s *Server) chooseFeed(feedID string) (store.Feed, bool) {
+	feedID = strings.TrimSpace(feedID)
+	if feedID != "" {
+		return s.store.GetFeed(feedID)
+	}
+	feeds := s.store.ListFeeds()
+	if len(feeds) == 0 {
+		return store.Feed{}, false
+	}
+	return feeds[0], true
 }
 
 func (s *Server) handleDeleteEpisode(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +464,11 @@ func (s *Server) handleRetryEpisode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only failed episodes can be retried", http.StatusConflict)
 		return
 	}
+	feed, ok := s.store.GetFeed(ep.FeedID)
+	if !ok {
+		s.internalError(w, "find episode feed", store.ErrFeedNotFound)
+		return
+	}
 	ep, err := s.store.Update(id, func(ep *store.Episode) {
 		ep.Status = store.StatusQueued
 		ep.Error = ""
@@ -221,28 +478,35 @@ func (s *Server) handleRetryEpisode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.worker.Enqueue(id)
-	s.writeJSON(w, http.StatusAccepted, s.view(r, ep))
+	s.writeJSON(w, http.StatusAccepted, s.episodeView(ep, feed.Token))
 }
 
 func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
-	if r.PathValue("name") != s.cfg.Token+".xml" {
+	name := r.PathValue("name")
+	if !strings.HasSuffix(name, ".xml") {
 		http.NotFound(w, r)
 		return
 	}
+	f, ok := s.store.GetFeedByToken(strings.TrimSuffix(name, ".xml"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
 	base := s.baseURL(r)
 	opts := feed.Options{
-		Title:       s.cfg.Title,
-		Description: s.cfg.Description,
-		Author:      s.cfg.Author,
-		Email:       s.cfg.Email,
-		Language:    s.cfg.Language,
-		Category:    s.cfg.Category,
+		Title:       f.Title,
+		Description: f.Description,
+		Author:      f.Author,
+		Email:       f.Email,
+		Language:    f.Language,
+		Category:    f.Category,
 		SiteURL:     base,
-		FeedURL:     base + "/feed/" + url.PathEscape(s.cfg.Token) + ".xml",
-		Token:       s.cfg.Token,
-		CoverURL:    s.coverURL(r),
+		FeedURL:     s.feedURL(r, f),
+		Token:       f.Token,
+		CoverURL:    s.coverURL(r, f),
 	}
-	data, err := feed.Build(s.store.List(), opts)
+	data, err := feed.Build(s.store.ListByFeed(f.ID), opts)
 	if err != nil {
 		s.internalError(w, "build feed", err)
 		return
@@ -253,7 +517,8 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
-	if r.PathValue("token") != s.cfg.Token {
+	feed, ok := s.store.GetFeedByToken(r.PathValue("token"))
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -263,7 +528,7 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ep, ok := s.store.Get(strings.TrimSuffix(name, filepath.Ext(name)))
-	if !ok || ep.Status != store.StatusReady || ep.MediaFile != name {
+	if !ok || ep.FeedID != feed.ID || ep.Status != store.StatusReady || ep.MediaFile != name {
 		http.NotFound(w, r)
 		return
 	}
@@ -272,7 +537,8 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
-	if r.PathValue("token") != s.cfg.Token {
+	feed, ok := s.store.GetFeedByToken(r.PathValue("token"))
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -281,8 +547,11 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	ep, ok := s.store.Get(strings.TrimSuffix(name, filepath.Ext(name)))
-	if !ok || ep.ImageFile != name {
+
+	ep, isEpisode := s.store.Get(strings.TrimSuffix(name, filepath.Ext(name)))
+	allowed := (feed.ImageFile != "" && feed.ImageFile == name) ||
+		(isEpisode && ep.FeedID == feed.ID && ep.ImageFile == name)
+	if !allowed {
 		http.NotFound(w, r)
 		return
 	}
@@ -290,24 +559,29 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, filepath.Join(s.store.ImageDir(), name))
 }
 
-func (s *Server) writeState(w http.ResponseWriter, r *http.Request) {
-	episodes := s.store.List()
-	views := make([]episodeView, 0, len(episodes))
-	for _, ep := range episodes {
-		views = append(views, s.view(r, ep))
+func (s *Server) feedView(r *http.Request, feed store.Feed) feedView {
+	view := feedView{
+		ID:           feed.ID,
+		Title:        feed.Title,
+		Description:  feed.Description,
+		FeedURL:      s.feedURL(r, feed),
+		EpisodeCount: len(s.store.ListByFeed(feed.ID)),
 	}
-	s.writeJSON(w, http.StatusOK, stateResponse{
-		Title:       s.cfg.Title,
-		Description: s.cfg.Description,
-		Author:      s.cfg.Author,
-		FeedURL:     s.feedURL(r),
-		Episodes:    views,
-	})
+	imageFile := feed.ImageFile
+	if imageFile != "" {
+		view.ArtworkURL = s.imageURL(feed, imageFile)
+		view.ImageURL = view.ArtworkURL
+	} else if ep, ok := s.latestFeedImage(feed.ID); ok {
+		imageFile = ep.ImageFile
+		view.ImageURL = s.imageURL(feed, imageFile)
+	}
+	return view
 }
 
-func (s *Server) view(r *http.Request, ep store.Episode) episodeView {
-	v := episodeView{
+func (s *Server) episodeView(ep store.Episode, token string) episodeView {
+	view := episodeView{
 		ID:              ep.ID,
+		FeedID:          ep.FeedID,
 		SourceURL:       ep.SourceURL,
 		Title:           ep.Title,
 		Author:          ep.Author,
@@ -317,25 +591,42 @@ func (s *Server) view(r *http.Request, ep store.Episode) episodeView {
 		Error:           ep.Error,
 		SizeBytes:       ep.SizeBytes,
 	}
-	token := url.PathEscape(s.cfg.Token)
+	if token == "" {
+		return view
+	}
+	escapedToken := url.PathEscape(token)
 	if ep.Status == store.StatusReady && ep.MediaFile != "" {
-		v.MediaURL = "/media/" + token + "/" + url.PathEscape(ep.MediaFile)
+		view.MediaURL = "/media/" + escapedToken + "/" + url.PathEscape(ep.MediaFile)
 	}
 	if ep.ImageFile != "" {
-		v.ImageURL = "/images/" + token + "/" + url.PathEscape(ep.ImageFile)
+		view.ImageURL = "/images/" + escapedToken + "/" + url.PathEscape(ep.ImageFile)
 	}
-	return v
+	return view
 }
 
-func (s *Server) feedURL(r *http.Request) string {
-	return s.baseURL(r) + "/feed/" + url.PathEscape(s.cfg.Token) + ".xml"
-}
-
-func (s *Server) coverURL(r *http.Request) string {
-	for _, ep := range s.store.List() {
+func (s *Server) latestFeedImage(feedID string) (store.Episode, bool) {
+	for _, ep := range s.store.ListByFeed(feedID) {
 		if ep.Status == store.StatusReady && ep.ImageFile != "" {
-			return s.baseURL(r) + "/images/" + url.PathEscape(s.cfg.Token) + "/" + url.PathEscape(ep.ImageFile)
+			return ep, true
 		}
+	}
+	return store.Episode{}, false
+}
+
+func (s *Server) imageURL(feed store.Feed, name string) string {
+	return "/images/" + url.PathEscape(feed.Token) + "/" + url.PathEscape(name)
+}
+
+func (s *Server) feedURL(r *http.Request, feed store.Feed) string {
+	return s.baseURL(r) + "/feed/" + url.PathEscape(feed.Token) + ".xml"
+}
+
+func (s *Server) coverURL(r *http.Request, feed store.Feed) string {
+	if feed.ImageFile != "" {
+		return s.baseURL(r) + s.imageURL(feed, feed.ImageFile)
+	}
+	if ep, ok := s.latestFeedImage(feed.ID); ok {
+		return s.baseURL(r) + s.imageURL(feed, ep.ImageFile)
 	}
 	return ""
 }
@@ -369,6 +660,17 @@ func (s *Server) writeJSON(w http.ResponseWriter, status int, v any) {
 func (s *Server) internalError(w http.ResponseWriter, action string, err error) {
 	s.logger.Error(action, "error", err)
 	http.Error(w, "internal server error", http.StatusInternalServerError)
+}
+
+func mutationGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead &&
+			strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("X-PodMaker") != "1" {
+			http.Error(w, "missing X-PodMaker header", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func securityHeaders(next http.Handler) http.Handler {

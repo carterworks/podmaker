@@ -1,9 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,45 +23,100 @@ import (
 
 const testToken = "testtoken"
 
-func newTestServer(t *testing.T) (*Server, *store.Store) {
+func newTestServer(t *testing.T) (*Server, *store.Store, store.Feed) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed, err := st.EnsureDefaultFeed(store.Feed{
+		Token:       testToken,
+		Title:       "Test Podcast",
+		Description: "Testing things",
+		Author:      "Carter",
+		Email:       "carter@example.com",
+		Language:    "en-us",
+		Category:    "Technology",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	worker := download.New(st, "/nonexistent/yt-dlp", logger)
 	s, err := New(Config{
-		Title:         "Test Podcast",
-		Description:   "Testing things",
 		Author:        "Carter",
 		Email:         "carter@example.com",
 		Language:      "en-us",
 		Category:      "Technology",
-		Token:         testToken,
 		PublicBaseURL: "https://pod.example.com",
 	}, st, worker, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, st
+	return s, st, feed
 }
 
 func serve(t *testing.T, s *Server, method, target string, body io.Reader) *httptest.ResponseRecorder {
 	t.Helper()
+	return serveAs(t, s, method, target, body, "application/json")
+}
+
+func serveAs(t *testing.T, s *Server, method, target string, body io.Reader, contentType string) *httptest.ResponseRecorder {
+	t.Helper()
 	req := httptest.NewRequest(method, target, body)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
+	req.Header.Set("X-PodMaker", "1")
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
 	return rr
 }
 
-func addReadyEpisode(t *testing.T, st *store.Store) store.Episode {
+func multipartForm(t *testing.T, fields map[string]string, artwork []byte) (io.Reader, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for key, value := range fields {
+		if err := w.WriteField(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if artwork != nil {
+		part, err := w.CreateFormFile("artwork", "artwork.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(artwork); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return &buf, w.FormDataContentType()
+}
+
+func testPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for y := 0; y < 4; y++ {
+		for x := 0; x < 4; x++ {
+			img.Set(x, y, color.RGBA{R: 200, G: 70, B: 30, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func addReadyEpisode(t *testing.T, st *store.Store, feedID, id string) store.Episode {
 	t.Helper()
 	ep := store.Episode{
-		ID:              "abc",
+		ID:              id,
+		FeedID:          feedID,
 		SourceURL:       "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 		SourceID:        "dQw4w9WgXcQ",
 		Title:           "A ready episode",
@@ -65,24 +125,24 @@ func addReadyEpisode(t *testing.T, st *store.Store) store.Episode {
 		DurationSeconds: 61,
 		Published:       time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC),
 		Status:          store.StatusReady,
-		MediaFile:       "abc.mp3",
-		ImageFile:       "abc.jpg",
+		MediaFile:       id + ".mp3",
+		ImageFile:       id + ".jpg",
 		SizeBytes:       5,
 	}
 	if err := st.Add(ep); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(st.MediaDir(), "abc.mp3"), []byte("audio"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(st.MediaDir(), id+".mp3"), []byte("audio"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(st.ImageDir(), "abc.jpg"), []byte("image"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(st.ImageDir(), id+".jpg"), []byte("image"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return ep
 }
 
 func TestState(t *testing.T) {
-	s, _ := newTestServer(t)
+	s, _, feed := newTestServer(t)
 	rr := serve(t, s, "GET", "/api/state", nil)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d", rr.Code)
@@ -91,11 +151,14 @@ func TestState(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &state); err != nil {
 		t.Fatalf("decode state: %v", err)
 	}
-	if state.Title != "Test Podcast" {
-		t.Fatalf("title = %q", state.Title)
+	if len(state.Feeds) != 1 {
+		t.Fatalf("expected 1 feed, got %d", len(state.Feeds))
 	}
-	if state.FeedURL != "https://pod.example.com/feed/"+testToken+".xml" {
-		t.Fatalf("feed URL = %q", state.FeedURL)
+	if state.Feeds[0].ID != feed.ID || state.Feeds[0].Title != "Test Podcast" {
+		t.Fatalf("unexpected feed: %+v", state.Feeds[0])
+	}
+	if state.Feeds[0].FeedURL != "https://pod.example.com/feed/"+testToken+".xml" {
+		t.Fatalf("feed URL = %q", state.Feeds[0].FeedURL)
 	}
 	if len(state.Episodes) != 0 {
 		t.Fatalf("expected no episodes")
@@ -103,9 +166,9 @@ func TestState(t *testing.T) {
 }
 
 func TestAddEpisode(t *testing.T) {
-	s, st := newTestServer(t)
+	s, st, feed := newTestServer(t)
 
-	rr := serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"https://youtu.be/dQw4w9WgXcQ?si=abc"}`))
+	rr := serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"https://youtu.be/dQw4w9WgXcQ?si=abc","feedId":"`+feed.ID+`"}`))
 	if rr.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
 	}
@@ -116,32 +179,190 @@ func TestAddEpisode(t *testing.T) {
 	if episodes[0].SourceURL != "https://www.youtube.com/watch?v=dQw4w9WgXcQ" {
 		t.Fatalf("not canonical: %q", episodes[0].SourceURL)
 	}
+	if episodes[0].FeedID != feed.ID {
+		t.Fatalf("feed ID = %q, want %q", episodes[0].FeedID, feed.ID)
+	}
 	if episodes[0].Status != store.StatusQueued {
 		t.Fatalf("status = %q", episodes[0].Status)
 	}
 
-	rr = serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"}`))
+	rr = serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","feedId":"`+feed.ID+`"}`))
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("duplicate status = %d", rr.Code)
 	}
 
-	rr = serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"not a url"}`))
+	rr = serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"not a url","feedId":"`+feed.ID+`"}`))
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("invalid status = %d", rr.Code)
+	}
+
+	rr = serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"https://youtu.be/abcdefghijk","feedId":"missing"}`))
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("missing feed status = %d", rr.Code)
 	}
 
 	req := httptest.NewRequest("POST", "/api/episodes", strings.NewReader(`{"url":"https://youtu.be/dQw4w9WgXcQ"}`))
 	req.Header.Set("Content-Type", "text/plain")
 	plain := httptest.NewRecorder()
 	s.Handler().ServeHTTP(plain, req)
-	if plain.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("plain-text POST status = %d", plain.Code)
+	if plain.Code != http.StatusForbidden {
+		t.Fatalf("missing header status = %d", plain.Code)
+	}
+}
+
+func TestAddEpisodeDefaultsToFirstFeed(t *testing.T) {
+	s, st, feed := newTestServer(t)
+	rr := serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"https://youtu.be/dQw4w9WgXcQ"}`))
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
+	}
+	episodes := st.List()
+	if len(episodes) != 1 || episodes[0].FeedID != feed.ID {
+		t.Fatalf("episode not assigned to default feed: %+v", episodes)
+	}
+}
+
+func TestAddSameVideoToDifferentFeeds(t *testing.T) {
+	s, st, feed := newTestServer(t)
+	second, err := st.AddFeed(store.Feed{Title: "Second Feed", Description: "Another one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, feedID := range []string{feed.ID, second.ID} {
+		rr := serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"https://youtu.be/dQw4w9WgXcQ","feedId":"`+feedID+`"}`))
+		if rr.Code != http.StatusAccepted {
+			t.Fatalf("feed %s: status = %d, body = %s", feedID, rr.Code, rr.Body)
+		}
+	}
+	if got := len(st.List()); got != 2 {
+		t.Fatalf("expected 2 episodes, got %d", got)
+	}
+}
+
+func TestCreateFeed(t *testing.T) {
+	s, st, _ := newTestServer(t)
+	body, contentType := multipartForm(t, map[string]string{
+		"title":       "Second Feed",
+		"description": "A second show",
+	}, nil)
+	rr := serveAs(t, s, "POST", "/api/feeds", body, contentType)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
+	}
+	var view feedView
+	if err := json.Unmarshal(rr.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.ID == "" || view.Title != "Second Feed" || view.Description != "A second show" {
+		t.Fatalf("unexpected feed: %+v", view)
+	}
+	if !strings.HasPrefix(view.FeedURL, "https://pod.example.com/feed/") || !strings.HasSuffix(view.FeedURL, ".xml") {
+		t.Fatalf("unexpected feed URL: %q", view.FeedURL)
+	}
+	if strings.Contains(view.FeedURL, testToken) {
+		t.Fatalf("new feed reused the default token: %q", view.FeedURL)
+	}
+	if feeds := st.ListFeeds(); len(feeds) != 2 {
+		t.Fatalf("expected 2 feeds, got %d", len(feeds))
+	}
+}
+
+func TestCreateFeedRequiresTitle(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	body, contentType := multipartForm(t, map[string]string{"description": "No title"}, nil)
+	rr := serveAs(t, s, "POST", "/api/feeds", body, contentType)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
+	}
+}
+
+func TestFeedArtworkCreateUpdateRemove(t *testing.T) {
+	s, _, feed := newTestServer(t)
+	imageData := testPNG(t)
+
+	body, contentType := multipartForm(t, map[string]string{
+		"title":       "Art Feed",
+		"description": "With a cover",
+	}, imageData)
+	rr := serveAs(t, s, "PUT", "/api/feeds/"+feed.ID, body, contentType)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
+	}
+	var view feedView
+	if err := json.Unmarshal(rr.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.ArtworkURL == "" || view.ImageURL != view.ArtworkURL {
+		t.Fatalf("artwork not set: %+v", view)
+	}
+	if view.Title != "Art Feed" {
+		t.Fatalf("title not updated: %q", view.Title)
+	}
+
+	rr = serve(t, s, "GET", view.ArtworkURL, nil)
+	if rr.Code != http.StatusOK || !bytes.Equal(rr.Body.Bytes(), imageData) {
+		t.Fatalf("artwork not served: status=%d", rr.Code)
+	}
+	if got := rr.Header().Get("Content-Type"); got != "image/png" {
+		t.Fatalf("artwork content type = %q", got)
+	}
+
+	rr = serve(t, s, "GET", "/feed/"+testToken+".xml", nil)
+	if !strings.Contains(rr.Body.String(), "https://pod.example.com"+view.ArtworkURL) {
+		t.Fatalf("feed missing artwork URL:\n%s", rr.Body)
+	}
+
+	body, contentType = multipartForm(t, map[string]string{
+		"title":       "Art Feed",
+		"description": "Keep the cover",
+	}, nil)
+	rr = serveAs(t, s, "PUT", "/api/feeds/"+feed.ID, body, contentType)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("keep artwork status = %d", rr.Code)
+	}
+	view = feedView{}
+	if err := json.Unmarshal(rr.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.ArtworkURL == "" {
+		t.Fatal("artwork was removed when it should have been kept")
+	}
+
+	oldArtworkURL := view.ArtworkURL
+	body, contentType = multipartForm(t, map[string]string{
+		"title":         "Art Feed",
+		"description":   "No cover",
+		"removeArtwork": "true",
+	}, nil)
+	rr = serveAs(t, s, "PUT", "/api/feeds/"+feed.ID, body, contentType)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("remove artwork status = %d, body = %s", rr.Code, rr.Body)
+	}
+	view = feedView{}
+	if err := json.Unmarshal(rr.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.ArtworkURL != "" {
+		t.Fatalf("artwork still set: %+v", view)
+	}
+	if rr := serve(t, s, "GET", oldArtworkURL, nil); rr.Code != http.StatusNotFound {
+		t.Fatalf("old artwork still served: %d", rr.Code)
+	}
+}
+
+func TestRejectInvalidArtwork(t *testing.T) {
+	s, _, feed := newTestServer(t)
+	body, contentType := multipartForm(t, map[string]string{"title": "Bad Art"}, []byte("this is not an image"))
+	rr := serveAs(t, s, "PUT", "/api/feeds/"+feed.ID, body, contentType)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
 	}
 }
 
 func TestFeed(t *testing.T) {
-	s, st := newTestServer(t)
-	addReadyEpisode(t, st)
+	s, st, feed := newTestServer(t)
+	addReadyEpisode(t, st, feed.ID, "abc")
 
 	rr := serve(t, s, "GET", "/feed/"+testToken+".xml", nil)
 	if rr.Code != http.StatusOK {
@@ -166,11 +387,49 @@ func TestFeed(t *testing.T) {
 	if rr := serve(t, s, "GET", "/feed/wrong.xml", nil); rr.Code != http.StatusNotFound {
 		t.Fatalf("wrong token status = %d", rr.Code)
 	}
+	if rr := serve(t, s, "GET", "/feed/"+testToken, nil); rr.Code != http.StatusNotFound {
+		t.Fatalf("missing xml suffix status = %d", rr.Code)
+	}
+}
+
+func TestFeedIsScopedToOneFeed(t *testing.T) {
+	s, st, first := newTestServer(t)
+	second, err := st.AddFeed(store.Feed{Title: "Second Feed", Description: "Other episodes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addReadyEpisode(t, st, second.ID, "second")
+	if err := st.Add(store.Episode{
+		ID:              "first",
+		FeedID:          first.ID,
+		SourceURL:       "https://example.com/first",
+		Title:           "First episode",
+		Status:          store.StatusReady,
+		MediaFile:       "first.mp3",
+		SizeBytes:       10,
+		Published:       time.Now(),
+		DurationSeconds: 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	body := serve(t, s, "GET", "/feed/"+testToken+".xml", nil).Body.String()
+	if strings.Contains(body, "Second Feed") || strings.Contains(body, "second.mp3") {
+		t.Fatalf("feed leaked episodes from another feed:\n%s", body)
+	}
+	if !strings.Contains(body, "First episode") {
+		t.Fatalf("feed missing its own episode:\n%s", body)
+	}
+
+	body = serve(t, s, "GET", "/feed/"+second.Token+".xml", nil).Body.String()
+	if !strings.Contains(body, "<title>Second Feed</title>") || !strings.Contains(body, "second.mp3") {
+		t.Fatalf("second feed incorrect:\n%s", body)
+	}
 }
 
 func TestMedia(t *testing.T) {
-	s, st := newTestServer(t)
-	addReadyEpisode(t, st)
+	s, st, feed := newTestServer(t)
+	addReadyEpisode(t, st, feed.ID, "abc")
 
 	rr := serve(t, s, "GET", "/media/"+testToken+"/abc.mp3", nil)
 	if rr.Code != http.StatusOK {
@@ -190,9 +449,38 @@ func TestMedia(t *testing.T) {
 	}
 }
 
+func TestMediaCannotCrossFeedTokens(t *testing.T) {
+	s, st, first := newTestServer(t)
+	second, err := st.AddFeed(store.Feed{Title: "Second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addReadyEpisode(t, st, second.ID, "second")
+
+	if rr := serve(t, s, "GET", "/media/"+first.Token+"/second.mp3", nil); rr.Code != http.StatusNotFound {
+		t.Fatalf("cross-feed media status = %d", rr.Code)
+	}
+	if rr := serve(t, s, "GET", "/media/"+second.Token+"/second.mp3", nil); rr.Code != http.StatusOK {
+		t.Fatalf("own media status = %d", rr.Code)
+	}
+}
+
+func TestImage(t *testing.T) {
+	s, st, feed := newTestServer(t)
+	addReadyEpisode(t, st, feed.ID, "abc")
+
+	rr := serve(t, s, "GET", "/images/"+testToken+"/abc.jpg", nil)
+	if rr.Code != http.StatusOK || rr.Body.String() != "image" {
+		t.Fatalf("image status = %d, body = %q", rr.Code, rr.Body.String())
+	}
+	if rr := serve(t, s, "GET", "/images/wrong/abc.jpg", nil); rr.Code != http.StatusNotFound {
+		t.Fatalf("wrong token status = %d", rr.Code)
+	}
+}
+
 func TestDeleteRemovesFiles(t *testing.T) {
-	s, st := newTestServer(t)
-	addReadyEpisode(t, st)
+	s, st, feed := newTestServer(t)
+	addReadyEpisode(t, st, feed.ID, "abc")
 
 	rr := serve(t, s, "DELETE", "/api/episodes/abc", nil)
 	if rr.Code != http.StatusNoContent {
@@ -215,8 +503,8 @@ func TestDeleteRemovesFiles(t *testing.T) {
 }
 
 func TestRetry(t *testing.T) {
-	s, st := newTestServer(t)
-	if err := st.Add(store.Episode{ID: "bad", SourceURL: "https://example.com/v", Status: store.StatusFailed, Error: "nope"}); err != nil {
+	s, st, feed := newTestServer(t)
+	if err := st.Add(store.Episode{ID: "bad", FeedID: feed.ID, SourceURL: "https://example.com/v", Status: store.StatusFailed, Error: "nope"}); err != nil {
 		t.Fatal(err)
 	}
 	rr := serve(t, s, "POST", "/api/episodes/bad/retry", nil)
@@ -233,7 +521,7 @@ func TestRetry(t *testing.T) {
 }
 
 func TestBaseURL(t *testing.T) {
-	s, _ := newTestServer(t)
+	s, _, _ := newTestServer(t)
 	if got := s.baseURL(httptest.NewRequest("GET", "http://internal:8080/x", nil)); got != "https://pod.example.com" {
 		t.Fatalf("configured base = %q", got)
 	}
@@ -247,7 +535,7 @@ func TestBaseURL(t *testing.T) {
 }
 
 func TestIndexAndHealth(t *testing.T) {
-	s, _ := newTestServer(t)
+	s, _, _ := newTestServer(t)
 	rr := serve(t, s, "GET", "/", nil)
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "PodMaker") {
 		t.Fatalf("index status = %d, body = %s", rr.Code, rr.Body)
@@ -258,7 +546,7 @@ func TestIndexAndHealth(t *testing.T) {
 }
 
 func TestAssets(t *testing.T) {
-	s, _ := newTestServer(t)
+	s, _, _ := newTestServer(t)
 	for path, snippet := range map[string]string{
 		"/assets/styles.css":  "--accent",
 		"/assets/app.js":      "statusLabels",

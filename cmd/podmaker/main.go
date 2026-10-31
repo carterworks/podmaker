@@ -56,13 +56,10 @@ func run(logger *slog.Logger) error {
 	}
 
 	srv, err := server.New(server.Config{
-		Title:         cfg.Title,
-		Description:   cfg.Description,
 		Author:        cfg.Author,
 		Email:         cfg.Email,
 		Language:      cfg.Language,
 		Category:      cfg.Category,
-		Token:         cfg.Token,
 		PublicBaseURL: cfg.PublicBaseURL,
 	}, st, worker, logger)
 	if err != nil {
