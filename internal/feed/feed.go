@@ -77,9 +77,9 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		if link == "" {
 			link = siteURL + "/"
 		}
-		guid := "podmaker:" + ep.ID
-		if ep.SourceID != "" {
-			guid = "yt:video:" + ep.SourceID
+		guid := ep.SourceURL
+		if guid == "" {
+			guid = mediaURL(siteURL, opts.Token, ep)
 		}
 
 		item := podcast.Item{

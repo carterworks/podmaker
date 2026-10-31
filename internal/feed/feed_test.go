@@ -117,7 +117,7 @@ func TestBuildFeed(t *testing.T) {
 	if item.Title != "New <Episode> & Friends" {
 		t.Fatalf("title not round-tripped: %q", item.Title)
 	}
-	if item.GUID != "yt:video:abc" {
+	if item.GUID != "https://www.youtube.com/watch?v=abc" {
 		t.Fatalf("unexpected guid: %q", item.GUID)
 	}
 	if item.Enclosure.URL != "https://pod.example.com/media/secret/new.mp3" {
@@ -132,7 +132,7 @@ func TestBuildFeed(t *testing.T) {
 	if item.Image.HREF != "https://pod.example.com/images/secret/new.jpg" {
 		t.Fatalf("unexpected item image: %q", item.Image.HREF)
 	}
-	if f.Channel.Items[1].GUID != "yt:video:def" {
+	if f.Channel.Items[1].GUID != "https://www.youtube.com/watch?v=def" {
 		t.Fatalf("items not newest first: %+v", f.Channel.Items)
 	}
 }
