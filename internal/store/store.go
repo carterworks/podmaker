@@ -128,6 +128,9 @@ func (s *Store) loadFeeds() error {
 	if err != nil {
 		return fmt.Errorf("read feeds: %w", err)
 	}
+	if err := os.Chmod(s.feedsPath, 0o600); err != nil {
+		return fmt.Errorf("secure feeds file: %w", err)
+	}
 	var state feedsDiskState
 	if err := json.Unmarshal(data, &state); err != nil {
 		return fmt.Errorf("parse %s: %w", s.feedsPath, err)
@@ -438,7 +441,7 @@ func (s *Store) saveEpisodes(episodes map[string]Episode) error {
 	sort.Slice(state.Episodes, func(i, j int) bool {
 		return state.Episodes[i].ID < state.Episodes[j].ID
 	})
-	return s.writeJSON(s.episodesPath, ".episodes-*.json", state)
+	return s.writeJSON(s.episodesPath, ".episodes-*.json", 0o644, state)
 }
 
 func (s *Store) saveFeeds(feeds map[string]Feed) error {
@@ -449,10 +452,10 @@ func (s *Store) saveFeeds(feeds map[string]Feed) error {
 	sort.Slice(state.Feeds, func(i, j int) bool {
 		return state.Feeds[i].ID < state.Feeds[j].ID
 	})
-	return s.writeJSON(s.feedsPath, ".feeds-*.json", state)
+	return s.writeJSON(s.feedsPath, ".feeds-*.json", 0o600, state)
 }
 
-func (s *Store) writeJSON(path, pattern string, value any) error {
+func (s *Store) writeJSON(path, pattern string, mode os.FileMode, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode data: %w", err)
@@ -466,7 +469,7 @@ func (s *Store) writeJSON(path, pattern string, value any) error {
 	tmp := f.Name()
 	defer os.Remove(tmp)
 
-	if err := f.Chmod(0o644); err != nil {
+	if err := f.Chmod(mode); err != nil {
 		f.Close()
 		return err
 	}

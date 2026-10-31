@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -104,6 +106,13 @@ func TestAddFeedAndUpdate(t *testing.T) {
 	}
 	if first.Token == second.Token {
 		t.Fatal("feed tokens are not unique")
+	}
+	info, err := os.Stat(filepath.Join(dir, "feeds.json"))
+	if err != nil {
+		t.Fatalf("stat feeds file: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("feeds file mode = %o, want 600", info.Mode().Perm())
 	}
 	if _, ok := st.GetFeed(first.ID); !ok {
 		t.Fatal("feed missing by ID")
