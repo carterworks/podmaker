@@ -6,6 +6,15 @@
     input: document.getElementById("video-url"),
     addButton: document.getElementById("add-button"),
     addLabel: document.getElementById("add-button-label"),
+    addTarget: document.getElementById("add-target"),
+    feedTabs: document.getElementById("feed-tabs"),
+    feedTabTemplate: document.getElementById("feed-tab-template"),
+    newFeed: document.getElementById("new-feed"),
+    editFeed: document.getElementById("edit-feed"),
+    feedHeading: document.getElementById("feed-heading"),
+    feedDescription: document.getElementById("feed-description"),
+    feedArt: document.getElementById("feed-art"),
+    feedArtImage: document.getElementById("feed-art-image"),
     feedUrl: document.getElementById("feed-url"),
     copyFeed: document.getElementById("copy-feed"),
     copyLabel: document.getElementById("copy-feed-label"),
@@ -17,6 +26,21 @@
     toasts: document.getElementById("toasts"),
     dialog: document.getElementById("confirm-dialog"),
     dialogTitle: document.getElementById("confirm-title"),
+    feedDialog: document.getElementById("feed-dialog"),
+    feedForm: document.getElementById("feed-form"),
+    feedDialogTitle: document.getElementById("feed-dialog-title"),
+    feedDialogSubtitle: document.getElementById("feed-dialog-subtitle"),
+    feedTitleInput: document.getElementById("feed-title-input"),
+    feedDescriptionInput: document.getElementById("feed-description-input"),
+    feedArtwork: document.getElementById("feed-artwork"),
+    artworkPreview: document.getElementById("artwork-preview"),
+    artworkPreviewImage: document.getElementById("artwork-preview-image"),
+    artworkHint: document.getElementById("artwork-hint"),
+    clearArtwork: document.getElementById("clear-artwork"),
+    feedFormError: document.getElementById("feed-form-error"),
+    saveFeed: document.getElementById("save-feed"),
+    saveFeedLabel: document.getElementById("save-feed-label"),
+    cancelFeed: document.getElementById("cancel-feed"),
   };
 
   const statusLabels = {
@@ -26,16 +50,49 @@
     failed: "Failed",
   };
 
+  const defaultArtworkHint = "JPG or PNG up to 5 MB. Square, 1400 × 1400 works best.";
   const dateThisYear = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
   const dateWithYear = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-  let state = { title: "", description: "", author: "", feedUrl: "", episodes: [] };
+  let state = { feeds: [], episodes: [] };
+  let activeFeedID = readActiveFeed();
   let pollTimer = null;
   let copyLabelTimer = null;
   let loading = false;
+  let adding = false;
+  let feedDialogMode = "create";
+  let editingFeedID = "";
+  let savingFeed = false;
+  let removeArtwork = false;
+  let previewObjectURL = "";
+
+  function readActiveFeed() {
+    try {
+      return window.localStorage.getItem("podmaker.activeFeed") || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function writeActiveFeed(id) {
+    try {
+      if (id) {
+        window.localStorage.setItem("podmaker.activeFeed", id);
+      } else {
+        window.localStorage.removeItem("podmaker.activeFeed");
+      }
+    } catch {
+      // Storage can be unavailable in private browsing; selection just won't persist.
+    }
+  }
 
   async function request(path, options = {}) {
-    const response = await fetch(path, { credentials: "same-origin", ...options });
+    const method = (options.method || "GET").toUpperCase();
+    const headers = new Headers(options.headers || {});
+    if (method !== "GET" && method !== "HEAD") {
+      headers.set("X-PodMaker", "1");
+    }
+    const response = await fetch(path, { credentials: "same-origin", ...options, method, headers });
     if (!response.ok) {
       const message = (await response.text()).trim();
       throw new Error(message || `Request failed (${response.status})`);
@@ -49,11 +106,18 @@
     loading = true;
     try {
       const data = await request("/api/state");
-      state = data;
+      state = {
+        feeds: Array.isArray(data.feeds) ? data.feeds : [],
+        episodes: Array.isArray(data.episodes) ? data.episodes : [],
+      };
+      ensureActiveFeed();
       render();
-    } catch (error) {
+    } catch {
       if (!silent) {
-        ui.feedUrl.textContent = "Feed unavailable";
+        ui.feedHeading.textContent = "Feed unavailable";
+        ui.feedDescription.textContent = "PodMaker can't reach the server right now.";
+        ui.feedUrl.textContent = "Unavailable";
+        ui.copyFeed.disabled = true;
         ui.libraryMeta.textContent = "Server offline";
         toast("Can't reach the server. Retrying…", "error");
       }
@@ -63,24 +127,116 @@
     }
   }
 
-  function render() {
-    ui.feedUrl.textContent = state.feedUrl || "Feed unavailable";
-    ui.feedUrl.title = state.feedUrl || "";
-    ui.copyFeed.disabled = !state.feedUrl;
-    ui.episodeCount.textContent = String(state.episodes.length);
-    ui.libraryMeta.textContent = summarize(state.episodes);
-    renderEpisodes(state.episodes);
-    ui.emptyState.hidden = state.episodes.length > 0;
-    ui.episodeList.hidden = state.episodes.length === 0;
+  function ensureActiveFeed() {
+    if (!state.feeds.some((feed) => feed.id === activeFeedID)) {
+      activeFeedID = state.feeds.length > 0 ? state.feeds[0].id : "";
+      writeActiveFeed(activeFeedID);
+    }
   }
 
-  function summarize(episodes) {
-    if (episodes.length === 0) return "Nothing here yet";
+  function activeFeed() {
+    return state.feeds.find((feed) => feed.id === activeFeedID) || null;
+  }
+
+  function render() {
+    ensureActiveFeed();
+    renderFeedTabs();
+    renderFeedCard();
+    renderLibrary();
+  }
+
+  function renderFeedTabs() {
+    const existing = new Map(
+      Array.from(ui.feedTabs.children).map((node) => [node.dataset.feedId, node])
+    );
+    const seen = new Set();
+
+    for (const feed of state.feeds) {
+      seen.add(feed.id);
+      let node = existing.get(feed.id);
+      if (!node) {
+        node = ui.feedTabTemplate.content.firstElementChild.cloneNode(true);
+        node.dataset.feedId = feed.id;
+        node.addEventListener("click", () => setActiveFeed(feed.id));
+        node.querySelector(".feed-tab__image").addEventListener("error", (event) => {
+          node.dataset.imageFailed = event.currentTarget.src;
+          node.classList.remove("has-image");
+        });
+      }
+
+      node.classList.toggle("is-active", feed.id === activeFeedID);
+      if (feed.id === activeFeedID) {
+        node.setAttribute("aria-current", "page");
+      } else {
+        node.removeAttribute("aria-current");
+      }
+      node.querySelector(".feed-tab__title").textContent = feed.title || "Untitled feed";
+      const count = feed.episodeCount || 0;
+      const countElement = node.querySelector(".feed-tab__count");
+      countElement.textContent = String(count);
+      countElement.hidden = count === 0;
+      applyImage(node, node.querySelector(".feed-tab__image"), feed.imageUrl);
+      ui.feedTabs.append(node);
+    }
+
+    for (const [id, node] of existing) {
+      if (!seen.has(id)) node.remove();
+    }
+  }
+
+  function setActiveFeed(id) {
+    if (!id || id === activeFeedID) return;
+    activeFeedID = id;
+    writeActiveFeed(id);
+    render();
+  }
+
+  function renderFeedCard() {
+    const feed = activeFeed();
+    ui.editFeed.disabled = !feed;
+
+    if (!feed) {
+      ui.feedHeading.textContent = "No feeds yet";
+      ui.feedDescription.textContent = "Create a feed to start collecting episodes.";
+      ui.feedUrl.textContent = "—";
+      ui.feedUrl.removeAttribute("title");
+      ui.copyFeed.disabled = true;
+      ui.addTarget.textContent = "your feed";
+      applyImage(ui.feedArt, ui.feedArtImage, "");
+      return;
+    }
+
+    ui.feedHeading.textContent = feed.title || "Untitled feed";
+    ui.feedDescription.textContent = feed.description || "A private podcast feed, served from this server.";
+    ui.feedUrl.textContent = feed.feedUrl || "Feed unavailable";
+    ui.feedUrl.title = feed.feedUrl || "";
+    ui.copyFeed.disabled = !feed.feedUrl;
+    ui.addTarget.textContent = feed.title || "this feed";
+    applyImage(ui.feedArt, ui.feedArtImage, feed.imageUrl);
+  }
+
+  function renderLibrary() {
+    const feed = activeFeed();
+    const episodes = feed ? state.episodes.filter((episode) => episode.feedId === feed.id) : [];
+    ui.episodeCount.textContent = String(episodes.length);
+    ui.libraryMeta.textContent = summarize(episodes, feed);
+    renderEpisodes(episodes);
+    ui.emptyState.hidden = episodes.length > 0;
+    ui.episodeList.hidden = episodes.length === 0;
+  }
+
+  function summarize(episodes, feed) {
+    if (!feed) return "No feeds yet";
+
+    const parts = [feed.title];
+    if (episodes.length === 0) {
+      parts.push("No episodes yet");
+      return parts.join(" · ");
+    }
 
     const ready = episodes.filter((episode) => episode.status === "ready");
     const active = episodes.filter((episode) => episode.status === "queued" || episode.status === "working").length;
     const failed = episodes.filter((episode) => episode.status === "failed").length;
-    const parts = [];
 
     if (ready.length > 0) {
       parts.push(`${ready.length} ready`);
@@ -91,6 +247,22 @@
     if (failed > 0) parts.push(`${failed} failed`);
 
     return parts.join(" · ");
+  }
+
+  function applyImage(container, image, url) {
+    if (!url) {
+      container.classList.remove("has-image");
+      image.removeAttribute("src");
+      delete container.dataset.imageFailed;
+      return;
+    }
+    const absolute = new URL(url, window.location.origin).href;
+    if (container.dataset.imageFailed === absolute) {
+      container.classList.remove("has-image");
+      return;
+    }
+    if (image.src !== absolute) image.src = absolute;
+    container.classList.add("has-image");
   }
 
   function renderEpisodes(episodes) {
@@ -217,6 +389,11 @@
       : dateWithYear.format(date);
   }
 
+  function adjustFeedCount(feedID, delta) {
+    const feed = state.feeds.find((item) => item.id === feedID);
+    if (feed) feed.episodeCount = Math.max(0, (feed.episodeCount || 0) + delta);
+  }
+
   function schedulePoll(delay) {
     window.clearTimeout(pollTimer);
     const active = state.episodes.some(
@@ -242,9 +419,10 @@
     }, 4200);
   }
 
-  function setAdding(adding) {
-    ui.addButton.disabled = adding;
-    ui.addLabel.textContent = adding ? "Adding…" : "Add episode";
+  function setAdding(value) {
+    adding = value;
+    ui.addButton.disabled = value;
+    ui.addLabel.textContent = value ? "Adding…" : "Add episode";
   }
 
   async function copyText(text) {
@@ -296,7 +474,8 @@
 
     try {
       await request(`/api/episodes/${encodeURIComponent(id)}`, { method: "DELETE" });
-      state.episodes = state.episodes.filter((episode) => episode.id !== id);
+      state.episodes = state.episodes.filter((item) => item.id !== id);
+      if (episode) adjustFeedCount(episode.feedId, -1);
       render();
       schedulePoll(1000);
       toast("Episode removed.");
@@ -321,24 +500,35 @@
 
   ui.form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (adding) return;
+
+    const feed = activeFeed();
+    if (!feed) {
+      toast("Create a feed first.", "error");
+      openFeedDialog("create");
+      return;
+    }
     const url = ui.input.value.trim();
     if (!url) {
       ui.input.focus();
       return;
     }
 
+    const targetFeedID = feed.id;
+    const targetFeedTitle = feed.title;
     setAdding(true);
     try {
       const episode = await request("/api/episodes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, feedId: targetFeedID }),
       });
       state.episodes = [episode, ...state.episodes.filter((item) => item.id !== episode.id)];
+      adjustFeedCount(targetFeedID, 1);
       render();
       schedulePoll(1000);
       ui.input.value = "";
-      toast("Episode added. Downloading now.");
+      toast(`Episode added to ${targetFeedTitle}.`);
       ui.input.focus();
     } catch (error) {
       toast(error.message || "Couldn't add that video.", "error");
@@ -348,13 +538,191 @@
   });
 
   ui.copyFeed.addEventListener("click", async () => {
-    if (!state.feedUrl) return;
+    const feed = activeFeed();
+    if (!feed || !feed.feedUrl) return;
     try {
-      await copyText(state.feedUrl);
+      await copyText(feed.feedUrl);
       flashCopied();
       toast("Feed URL copied to clipboard.");
     } catch {
       toast("Couldn't copy automatically. Select the URL and copy it.", "error");
+    }
+  });
+
+  ui.newFeed.addEventListener("click", () => openFeedDialog("create"));
+  ui.editFeed.addEventListener("click", () => openFeedDialog("edit"));
+
+  ui.feedArtImage.addEventListener("error", () => {
+    ui.feedArt.dataset.imageFailed = ui.feedArtImage.src;
+    ui.feedArt.classList.remove("has-image");
+  });
+
+  ui.artworkPreviewImage.addEventListener("error", () => {
+    ui.artworkPreview.classList.remove("has-image");
+  });
+
+  function revokePreviewURL() {
+    if (previewObjectURL) {
+      URL.revokeObjectURL(previewObjectURL);
+      previewObjectURL = "";
+    }
+  }
+
+  function setArtworkPreview(url) {
+    revokePreviewURL();
+    if (!url) {
+      ui.artworkPreview.classList.remove("has-image");
+      ui.artworkPreviewImage.removeAttribute("src");
+      return;
+    }
+    ui.artworkPreviewImage.src = new URL(url, window.location.origin).href;
+    ui.artworkPreview.classList.add("has-image");
+  }
+
+  function openFeedDialog(mode) {
+    const feed = activeFeed();
+    if (mode === "edit" && !feed) return;
+
+    feedDialogMode = mode;
+    editingFeedID = feed ? feed.id : "";
+    removeArtwork = false;
+    savingFeed = false;
+    ui.feedForm.reset();
+    ui.feedFormError.hidden = true;
+    ui.feedFormError.textContent = "";
+    ui.saveFeed.disabled = false;
+    ui.saveFeedLabel.textContent = mode === "create" ? "Create feed" : "Save changes";
+    ui.feedDialogTitle.textContent = mode === "create" ? "New feed" : "Edit feed";
+    ui.feedDialogSubtitle.textContent =
+      mode === "create"
+        ? "Give your new feed a name and a little context."
+        : "Update how this feed appears in your podcast app.";
+    ui.clearArtwork.hidden = true;
+    ui.artworkHint.textContent = defaultArtworkHint;
+    setArtworkPreview("");
+
+    if (mode === "edit") {
+      ui.feedTitleInput.value = feed.title || "";
+      ui.feedDescriptionInput.value = feed.description || "";
+      if (feed.artworkUrl) {
+        setArtworkPreview(feed.artworkUrl);
+        ui.clearArtwork.hidden = false;
+        ui.artworkHint.textContent = "Current artwork. Choose a new image to replace it.";
+      } else {
+        ui.artworkHint.textContent = "No custom artwork yet — episode artwork will be used.";
+      }
+    }
+
+    ui.feedDialog.showModal();
+    ui.feedTitleInput.focus();
+  }
+
+  function showFeedError(message) {
+    ui.feedFormError.textContent = message;
+    ui.feedFormError.hidden = false;
+  }
+
+  function setSavingFeed(value) {
+    savingFeed = value;
+    ui.saveFeed.disabled = value;
+    ui.saveFeedLabel.textContent = value
+      ? "Saving…"
+      : feedDialogMode === "create"
+        ? "Create feed"
+        : "Save changes";
+  }
+
+  ui.feedArtwork.addEventListener("change", () => {
+    const file = ui.feedArtwork.files && ui.feedArtwork.files[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showFeedError("Artwork must be 5 MB or smaller.");
+      ui.feedArtwork.value = "";
+      return;
+    }
+    if (file.type && file.type !== "image/jpeg" && file.type !== "image/png") {
+      showFeedError("Artwork must be a JPEG or PNG image.");
+      ui.feedArtwork.value = "";
+      return;
+    }
+
+    ui.feedFormError.hidden = true;
+    revokePreviewURL();
+    previewObjectURL = URL.createObjectURL(file);
+    ui.artworkPreviewImage.src = previewObjectURL;
+    ui.artworkPreview.classList.add("has-image");
+    removeArtwork = false;
+    ui.clearArtwork.hidden = true;
+    ui.artworkHint.textContent = `${file.name} · ${formatBytes(file.size)}. It will be used when you save.`;
+  });
+
+  ui.clearArtwork.addEventListener("click", () => {
+    removeArtwork = true;
+    revokePreviewURL();
+    ui.feedArtwork.value = "";
+    setArtworkPreview("");
+    ui.clearArtwork.hidden = true;
+    ui.artworkHint.textContent = "Artwork will be removed when you save.";
+  });
+
+  ui.cancelFeed.addEventListener("click", () => {
+    ui.feedDialog.close();
+  });
+
+  ui.feedDialog.addEventListener("click", (event) => {
+    if (event.target === ui.feedDialog) ui.feedDialog.close();
+  });
+
+  ui.feedDialog.addEventListener("close", () => {
+    revokePreviewURL();
+  });
+
+  ui.feedForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (savingFeed) return;
+
+    const title = ui.feedTitleInput.value.trim();
+    if (!title) {
+      showFeedError("A title is required.");
+      ui.feedTitleInput.focus();
+      return;
+    }
+
+    const data = new FormData();
+    data.append("title", title);
+    data.append("description", ui.feedDescriptionInput.value.trim());
+    const file = ui.feedArtwork.files && ui.feedArtwork.files[0];
+    if (file) data.append("artwork", file);
+    if (removeArtwork) data.append("removeArtwork", "true");
+
+    setSavingFeed(true);
+    ui.feedFormError.hidden = true;
+    try {
+      const path =
+        feedDialogMode === "create"
+          ? "/api/feeds"
+          : `/api/feeds/${encodeURIComponent(editingFeedID)}`;
+      const feed = await request(path, {
+        method: feedDialogMode === "create" ? "POST" : "PUT",
+        body: data,
+      });
+
+      if (feedDialogMode === "create") {
+        state.feeds.push(feed);
+        activeFeedID = feed.id;
+        writeActiveFeed(feed.id);
+        toast(`Feed “${feed.title}” created.`);
+      } else {
+        state.feeds = state.feeds.map((item) => (item.id === feed.id ? feed : item));
+        toast("Feed details saved.");
+      }
+
+      ui.feedDialog.close();
+      render();
+    } catch (error) {
+      showFeedError(error.message || "Couldn't save this feed.");
+    } finally {
+      setSavingFeed(false);
     }
   });
 

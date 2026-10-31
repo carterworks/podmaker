@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e8">
-  <meta name="description" content="Turn YouTube videos into a private podcast feed you host yourself.">
+  <meta name="description" content="Turn YouTube videos into private podcast feeds you host yourself.">
   <title>PodMaker · Your YouTube, as a podcast</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/styles.css">
@@ -29,18 +29,29 @@
             <rect x="3" y="7" width="10" height="7" rx="2"/>
             <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
           </svg>
-          Private feed
+          Private feeds
         </span>
       </div>
     </div>
   </header>
 
   <main id="main" class="shell">
+    <nav class="feeds-rail" aria-label="Podcast feeds">
+      <span class="feeds-rail__label">Feeds</span>
+      <div id="feed-tabs" class="feed-tabs"></div>
+      <button id="new-feed" class="new-feed-button" type="button" aria-label="Create a new feed">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="M8 3v10M3 8h10"/>
+        </svg>
+        <span>New feed</span>
+      </button>
+    </nav>
+
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero__copy">
         <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Your own podcast station</p>
         <h1 id="hero-title">Your YouTube,<br>as a <em>podcast.</em></h1>
-        <p class="lede">Paste a video link. PodMaker pulls the audio, turns it into a tidy MP3, and publishes it to a private feed you control.</p>
+        <p class="lede">Paste a video link. PodMaker pulls the audio, turns it into a tidy MP3, and adds it to the feed you choose.</p>
 
         <form id="add-form" class="add-form">
           <label class="sr-only" for="video-url">YouTube video URL</label>
@@ -64,7 +75,7 @@
             <rect x="3" y="7" width="10" height="7" rx="2"/>
             <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
           </svg>
-          Downloads run on your server, one at a time. Audio stays with you.
+          <span>Adding to <strong id="add-target">your feed</strong> · Downloads run on your server, one at a time.</span>
         </p>
       </div>
 
@@ -72,24 +83,32 @@
         <span class="feed-card__glow" aria-hidden="true"></span>
         <div class="feed-card__top">
           <span class="feed-card__eyebrow">Your RSS feed</span>
-          <span class="feed-badge">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <rect x="3" y="7" width="10" height="7" rx="2"/>
-              <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
-            </svg>
-            Private
-          </span>
+          <div class="feed-card__tools">
+            <button id="edit-feed" class="feed-icon-button" type="button" aria-label="Edit feed details" title="Edit feed details">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m10.8 2.7 2.5 2.5M3 13l.7-3.2 7-7a1.2 1.2 0 0 1 1.7 0l1.8 1.8a1.2 1.2 0 0 1 0 1.7l-7 7L3 13Z"/>
+              </svg>
+            </button>
+            <span class="feed-badge">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="3" y="7" width="10" height="7" rx="2"/>
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
+              </svg>
+              Private
+            </span>
+          </div>
         </div>
 
-        <div class="feed-art" aria-hidden="true">
+        <div id="feed-art" class="feed-art" aria-hidden="true">
           <span class="feed-art__ring"></span>
-          <svg viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+          <svg class="feed-art__wave" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
             <path d="M16 37v6M23 31v18M30 25v30M37 32v16M44 19v42M51 29v22M58 34v12M65 27v26M72 36v8"/>
           </svg>
+          <img id="feed-art-image" class="feed-art__image" alt="">
         </div>
 
-        <h2 id="feed-heading">Ready for your podcast app</h2>
-        <p class="feed-card__lede">Add this URL once in Overcast, Pocket Casts, Apple Podcasts, or any app that accepts a custom feed.</p>
+        <h2 id="feed-heading">Loading feed…</h2>
+        <p id="feed-description" class="feed-card__lede">Add this URL once in your podcast app.</p>
 
         <div class="feed-url-row">
           <code id="feed-url">Loading…</code>
@@ -124,8 +143,8 @@
             <path d="M8 21v6M14 16v16M20 12v24M26 18v12M32 10v28M38 16v16M44 21v6"/>
           </svg>
         </div>
-        <h3>Your feed is ready for its first episode.</h3>
-        <p>Drop a YouTube link above. The audio lands here as soon as it's ready.</p>
+        <h3>This feed is ready for its first episode.</h3>
+        <p>Paste a YouTube link above. Switch feeds with the bar at the top, or create another feed.</p>
       </div>
     </section>
   </main>
@@ -133,9 +152,24 @@
   <footer class="footer">
     <div class="shell footer__inner">
       <p>PodMaker · self-hosted and private</p>
-      <p>MP3 audio · RSS feed · no accounts</p>
+      <p>MP3 audio · RSS feeds · no accounts</p>
     </div>
   </footer>
+
+  <template id="feed-tab-template">
+    <button class="feed-tab" type="button">
+      <span class="feed-tab__art" aria-hidden="true">
+        <span class="feed-tab__fallback">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/>
+          </svg>
+        </span>
+        <img class="feed-tab__image" alt="" decoding="async">
+      </span>
+      <span class="feed-tab__title"></span>
+      <span class="feed-tab__count"></span>
+    </button>
+  </template>
 
   <template id="episode-template">
     <article class="episode" data-status="queued">
@@ -145,7 +179,7 @@
             <path d="M5 14v4M9 11v10M13 8v16M17 12v8M21 9v14M25 13v6M29 15v2"/>
           </svg>
         </div>
-        <img class="episode__image" alt="" loading="lazy" decoding="async">
+        <img class="episode__image" alt="" decoding="async">
       </div>
       <div class="episode__body">
         <div class="episode__title-row">
@@ -180,6 +214,55 @@
       <div class="dialog__actions">
         <button value="cancel" class="btn-ghost">Cancel</button>
         <button value="confirm" class="btn-danger">Remove episode</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="feed-dialog" class="dialog feed-dialog" aria-labelledby="feed-dialog-title">
+    <form id="feed-form" class="dialog__panel feed-form" enctype="multipart/form-data">
+      <header class="feed-form__header">
+        <p class="eyebrow">Feed details</p>
+        <h2 id="feed-dialog-title">New feed</h2>
+        <p id="feed-dialog-subtitle" class="feed-form__subtitle">Give your new feed a name and a little context.</p>
+      </header>
+
+      <label class="field" for="feed-title-input">
+        <span class="field__label">Title</span>
+        <input id="feed-title-input" name="title" type="text" maxlength="200" required autocomplete="off" placeholder="Field Notes">
+      </label>
+
+      <label class="field" for="feed-description-input">
+        <span class="field__label">Description</span>
+        <textarea id="feed-description-input" name="description" rows="3" maxlength="4000" placeholder="What is this feed about?"></textarea>
+      </label>
+
+      <div class="field">
+        <span class="field__label">Artwork</span>
+        <div class="artwork-field">
+          <div id="artwork-preview" class="artwork-preview" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <path d="M5 14v4M9 11v10M13 8v16M17 12v8M21 9v14M25 13v6M29 15v2"/>
+            </svg>
+            <img id="artwork-preview-image" alt="">
+          </div>
+          <div class="artwork-controls">
+            <div class="artwork-buttons">
+              <input id="feed-artwork" class="sr-only" type="file" name="artwork" accept="image/jpeg,image/png">
+              <label class="file-button" for="feed-artwork">Choose image</label>
+              <button id="clear-artwork" class="link-button" type="button" hidden>Remove artwork</button>
+            </div>
+            <p id="artwork-hint" class="field__hint">JPG or PNG up to 5 MB. Square, 1400 × 1400 works best.</p>
+          </div>
+        </div>
+      </div>
+
+      <p id="feed-form-error" class="form-error" role="alert" hidden></p>
+
+      <div class="dialog__actions">
+        <button id="cancel-feed" type="button" class="btn-ghost">Cancel</button>
+        <button id="save-feed" type="submit" class="btn-primary">
+          <span id="save-feed-label">Create feed</span>
+        </button>
       </div>
     </form>
   </dialog>
