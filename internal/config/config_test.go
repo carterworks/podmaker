@@ -86,4 +86,10 @@ func TestInvalidTokenAndBaseURL(t *testing.T) {
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PUBLIC_BASE_URL") {
 		t.Fatalf("expected base URL error, got %v", err)
 	}
+
+	t.Setenv("PUBLIC_BASE_URL", "https://example.com")
+	t.Setenv("PORT", "not-a-port")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PORT") {
+		t.Fatalf("expected port error, got %v", err)
+	}
 }
