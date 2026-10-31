@@ -28,7 +28,9 @@ docker run -d \
   ghcr.io/carterworks/podmaker:latest
 ```
 
-Open <http://localhost:8080> and copy the feed URL from the page.
+Open <http://localhost:8080>. You start with a single feed; use **New feed** in
+the feed bar to add another, and the pencil button to edit its title,
+description, or artwork.
 
 The named volume keeps data across container replacements. To use a host
 directory instead, the container needs write access as UID/GID 10001:
