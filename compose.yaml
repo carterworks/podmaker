@@ -13,6 +13,7 @@ services:
       # - ./data:/data
     environment:
       PUBLIC_BASE_URL: https://pod.example.com
+      # These only seed the first feed; manage feeds in the UI afterward.
       PODCAST_TITLE: My Private Podcast
       PODCAST_AUTHOR: Your Name
       # PODCAST_EMAIL: you@example.com
