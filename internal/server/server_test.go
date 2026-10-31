@@ -45,6 +45,9 @@ func newTestServer(t *testing.T) (*Server, *store.Store) {
 func serve(t *testing.T, s *Server, method, target string, body io.Reader) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, target, body)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
 	return rr
@@ -125,6 +128,14 @@ func TestAddEpisode(t *testing.T) {
 	rr = serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"url":"not a url"}`))
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("invalid status = %d", rr.Code)
+	}
+
+	req := httptest.NewRequest("POST", "/api/episodes", strings.NewReader(`{"url":"https://youtu.be/dQw4w9WgXcQ"}`))
+	req.Header.Set("Content-Type", "text/plain")
+	plain := httptest.NewRecorder()
+	s.Handler().ServeHTTP(plain, req)
+	if plain.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("plain-text POST status = %d", plain.Code)
 	}
 }
 
