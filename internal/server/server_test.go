@@ -145,7 +145,7 @@ func TestFeed(t *testing.T) {
 		"<title>A ready episode</title>",
 		"https://pod.example.com/media/" + testToken + "/abc.mp3",
 		"https://pod.example.com/images/" + testToken + "/abc.jpg",
-		"yt:video:dQw4w9WgXcQ",
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("feed missing %q:\n%s", want, body)
@@ -243,5 +243,28 @@ func TestIndexAndHealth(t *testing.T) {
 	}
 	if rr := serve(t, s, "GET", "/healthz", nil); rr.Code != http.StatusOK {
 		t.Fatalf("health status = %d", rr.Code)
+	}
+}
+
+func TestAssets(t *testing.T) {
+	s, _ := newTestServer(t)
+	for path, snippet := range map[string]string{
+		"/assets/styles.css":  "--accent",
+		"/assets/app.js":      "statusLabels",
+		"/assets/favicon.svg": "<svg",
+	} {
+		rr := serve(t, s, "GET", path, nil)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", path, rr.Code)
+		}
+		if !strings.Contains(rr.Body.String(), snippet) {
+			t.Fatalf("%s missing %q", path, snippet)
+		}
+		if rr.Header().Get("Content-Type") == "" {
+			t.Fatalf("%s has no content type", path)
+		}
+	}
+	if rr := serve(t, s, "GET", "/assets/missing.js", nil); rr.Code != http.StatusNotFound {
+		t.Fatalf("missing asset status = %d", rr.Code)
 	}
 }
