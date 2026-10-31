@@ -51,6 +51,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		&now,
 	)
 	p.Language = opts.Language
+	p.IExplicit = "false"
 	if author := clean(opts.Author); author != "" {
 		p.IAuthor = author
 	}
@@ -88,6 +89,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 			Description: description,
 			GUID:        guid,
 			IAuthor:     clean(ep.Author),
+			IExplicit:   "false",
 		}
 		item.AddEnclosure(mediaURL(siteURL, opts.Token, ep), podcast.MP3, ep.SizeBytes)
 		published := ep.Published

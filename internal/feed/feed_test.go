@@ -106,6 +106,9 @@ func TestBuildFeed(t *testing.T) {
 	if !strings.Contains(string(data), "<atom:link") || !strings.Contains(string(data), `href="`+opts.FeedURL+`"`) {
 		t.Fatalf("missing atom self link:\n%s", data)
 	}
+	if strings.Count(string(data), "<itunes:explicit>false</itunes:explicit>") != 3 {
+		t.Fatalf("expected explicit tags on channel and both items:\n%s", data)
+	}
 	if f.Channel.Image.URL != opts.CoverURL {
 		t.Fatalf("unexpected cover: %q", f.Channel.Image.URL)
 	}
