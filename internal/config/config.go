@@ -51,6 +51,9 @@ func Load() (Config, error) {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return Config{}, errors.New("PUBLIC_BASE_URL must be an absolute http:// or https:// URL")
 		}
+		if u.RawQuery != "" || u.Fragment != "" {
+			return Config{}, errors.New("PUBLIC_BASE_URL must not contain a query string or fragment")
+		}
 	}
 
 	port := env("PORT", "8080")
