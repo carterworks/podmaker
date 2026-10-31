@@ -36,6 +36,18 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	defaultFeed, err := st.EnsureDefaultFeed(store.Feed{
+		Token:       cfg.Token,
+		Title:       cfg.Title,
+		Description: cfg.Description,
+		Author:      cfg.Author,
+		Email:       cfg.Email,
+		Language:    cfg.Language,
+		Category:    cfg.Category,
+	})
+	if err != nil {
+		return fmt.Errorf("ensure default feed: %w", err)
+	}
 	worker := download.New(st, cfg.YTDLP, logger)
 	if path, err := exec.LookPath(cfg.YTDLP); err != nil {
 		logger.Warn("yt-dlp not found; episode downloads will fail", "path", cfg.YTDLP)
@@ -88,11 +100,11 @@ func run(logger *slog.Logger) error {
 		}
 	}()
 
-	feedPath := "/feed/" + cfg.Token + ".xml"
+	feedPath := "/feed/" + defaultFeed.Token + ".xml"
 	if cfg.PublicBaseURL != "" {
 		feedPath = cfg.PublicBaseURL + feedPath
 	}
-	logger.Info("listening", "addr", httpServer.Addr, "feed", feedPath, "data_dir", cfg.DataDir)
+	logger.Info("listening", "addr", httpServer.Addr, "feed", feedPath, "default_feed", defaultFeed.Title, "data_dir", cfg.DataDir)
 
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve HTTP: %w", err)
