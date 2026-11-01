@@ -160,8 +160,55 @@ func TestState(t *testing.T) {
 	if state.Feeds[0].FeedURL != "https://pod.example.com/feed/"+testToken+".xml" {
 		t.Fatalf("feed URL = %q", state.Feeds[0].FeedURL)
 	}
+	if state.Feeds[0].ImageURL != "/images/"+testToken+"/"+defaultArtworkName {
+		t.Fatalf("default image URL = %q", state.Feeds[0].ImageURL)
+	}
+	if state.Feeds[0].ArtworkURL != "" {
+		t.Fatalf("default artwork should not look like a custom upload: %q", state.Feeds[0].ArtworkURL)
+	}
 	if len(state.Episodes) != 0 {
 		t.Fatalf("expected no episodes")
+	}
+}
+
+func TestDefaultArtwork(t *testing.T) {
+	s, _, _ := newTestServer(t)
+
+	rr := serve(t, s, "GET", "/images/"+testToken+"/"+defaultArtworkName, nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d", rr.Code)
+	}
+	if got := rr.Header().Get("Content-Type"); got != "image/jpeg" {
+		t.Fatalf("content type = %q", got)
+	}
+	if rr.Body.Len() == 0 {
+		t.Fatal("default artwork is empty")
+	}
+
+	head := serve(t, s, "HEAD", "/images/"+testToken+"/"+defaultArtworkName, nil)
+	if head.Code != http.StatusOK || head.Header().Get("Content-Length") == "" {
+		t.Fatalf("HEAD artwork status = %d, length = %q", head.Code, head.Header().Get("Content-Length"))
+	}
+	rangeReq := httptest.NewRequest("GET", "/images/"+testToken+"/"+defaultArtworkName, nil)
+	rangeReq.Header.Set("Range", "bytes=0-99")
+	rangeReq.Header.Set("X-PodMaker", "1")
+	rangeRR := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rangeRR, rangeReq)
+	if rangeRR.Code != http.StatusPartialContent || rangeRR.Body.Len() != 100 {
+		t.Fatalf("range artwork status = %d, bytes = %d", rangeRR.Code, rangeRR.Body.Len())
+	}
+
+	feed := serve(t, s, "GET", "/feed/"+testToken+".xml", nil).Body.String()
+	wantURL := "https://pod.example.com/images/" + testToken + "/" + defaultArtworkName
+	if !strings.Contains(feed, "<itunes:image href=\""+wantURL+"\"></itunes:image>") {
+		t.Fatalf("feed does not use the default artwork:\n%s", feed)
+	}
+	if !strings.Contains(feed, "<url>"+wantURL+"</url>") {
+		t.Fatalf("feed is missing the default channel image:\n%s", feed)
+	}
+
+	if rr := serve(t, s, "GET", "/images/wrong/"+defaultArtworkName, nil); rr.Code != http.StatusNotFound {
+		t.Fatalf("wrong token status = %d", rr.Code)
 	}
 }
 

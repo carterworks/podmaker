@@ -10,6 +10,8 @@ custom feed.
 
 - **Multiple private feeds.** Each feed has its own URL, title, description,
   artwork, and episode list. Start with one, add more whenever you want.
+- **Ready-made artwork.** Every feed gets a bundled 1400 × 1400 default cover,
+  and you can replace it with your own upload at any time.
 - **Private by link.** Feeds and audio live behind unguessable token paths.
 - **Small footprint.** One Go binary, embedded UI, no database, one download at a time.
 - **Easy to run.** A multi-stage Docker image with yt-dlp and ffmpeg included.

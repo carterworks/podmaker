@@ -34,7 +34,12 @@ var webAssets embed.FS
 const (
 	maxFeedFormSize = 8 << 20
 	maxArtworkSize  = 5 << 20
+
+	defaultArtworkPath = "artwork/default-cover.jpg"
+	defaultArtworkName = "podmaker-default-v1.jpg"
 )
+
+var defaultArtworkModTime = time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
 
 type Config struct {
 	Author        string
@@ -45,12 +50,13 @@ type Config struct {
 }
 
 type Server struct {
-	cfg    Config
-	store  *store.Store
-	worker *download.Worker
-	logger *slog.Logger
-	web    fs.FS
-	mux    *http.ServeMux
+	cfg            Config
+	store          *store.Store
+	worker         *download.Worker
+	logger         *slog.Logger
+	web            fs.FS
+	defaultArtwork []byte
+	mux            *http.ServeMux
 }
 
 type feedView struct {
@@ -100,13 +106,18 @@ func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logg
 	if err != nil {
 		return nil, fmt.Errorf("load web assets: %w", err)
 	}
+	defaultArtwork, err := fs.ReadFile(sub, defaultArtworkPath)
+	if err != nil {
+		return nil, fmt.Errorf("load default artwork: %w", err)
+	}
 	s := &Server{
-		cfg:    cfg,
-		store:  st,
-		worker: worker,
-		logger: logger,
-		web:    sub,
-		mux:    http.NewServeMux(),
+		cfg:            cfg,
+		store:          st,
+		worker:         worker,
+		logger:         logger,
+		web:            sub,
+		defaultArtwork: defaultArtwork,
+		mux:            http.NewServeMux(),
 	}
 
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
@@ -548,6 +559,13 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if name == defaultArtworkName {
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		http.ServeContent(w, r, name, defaultArtworkModTime, bytes.NewReader(s.defaultArtwork))
+		return
+	}
+
 	ep, isEpisode := s.store.Get(strings.TrimSuffix(name, filepath.Ext(name)))
 	allowed := (feed.ImageFile != "" && feed.ImageFile == name) ||
 		(isEpisode && ep.FeedID == feed.ID && ep.ImageFile == name)
@@ -565,17 +583,25 @@ func (s *Server) feedView(r *http.Request, feed store.Feed) feedView {
 		Title:        feed.Title,
 		Description:  feed.Description,
 		FeedURL:      s.feedURL(r, feed),
+		ImageURL:     s.imageURL(feed, s.feedImageFile(feed)),
 		EpisodeCount: len(s.store.ListByFeed(feed.ID)),
 	}
-	imageFile := feed.ImageFile
-	if imageFile != "" {
-		view.ArtworkURL = s.imageURL(feed, imageFile)
-		view.ImageURL = view.ArtworkURL
-	} else if ep, ok := s.latestFeedImage(feed.ID); ok {
-		imageFile = ep.ImageFile
-		view.ImageURL = s.imageURL(feed, imageFile)
+	if feed.ImageFile != "" {
+		view.ArtworkURL = view.ImageURL
 	}
 	return view
+}
+
+// feedImageFile picks the feed's own artwork, then the newest episode cover,
+// then the bundled default cover.
+func (s *Server) feedImageFile(feed store.Feed) string {
+	if feed.ImageFile != "" {
+		return feed.ImageFile
+	}
+	if ep, ok := s.latestFeedImage(feed.ID); ok {
+		return ep.ImageFile
+	}
+	return defaultArtworkName
 }
 
 func (s *Server) episodeView(ep store.Episode, token string) episodeView {
@@ -622,13 +648,7 @@ func (s *Server) feedURL(r *http.Request, feed store.Feed) string {
 }
 
 func (s *Server) coverURL(r *http.Request, feed store.Feed) string {
-	if feed.ImageFile != "" {
-		return s.baseURL(r) + s.imageURL(feed, feed.ImageFile)
-	}
-	if ep, ok := s.latestFeedImage(feed.ID); ok {
-		return s.baseURL(r) + s.imageURL(feed, ep.ImageFile)
-	}
-	return ""
+	return s.baseURL(r) + s.imageURL(feed, s.feedImageFile(feed))
 }
 
 func (s *Server) baseURL(r *http.Request) string {
