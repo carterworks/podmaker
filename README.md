@@ -13,6 +13,9 @@ custom feed.
 - **Ready-made artwork.** Every feed gets a bundled 1400 × 1400 default cover,
   and you can replace it with your own upload at any time.
 - **Private by link.** Feeds and audio live behind unguessable token paths.
+- **Transcripts and chapters.** When a video has captions or chapters, new
+  episodes get a WebVTT transcript and Podcasting 2.0 JSON chapters in their
+  feed.
 - **Small footprint.** One Go binary, embedded UI, no database, one download at a time.
 - **Easy to run.** A multi-stage Docker image with yt-dlp and ffmpeg included.
 - **Easy to build.** GitHub Actions tests the code and publishes an image to GHCR.
@@ -120,10 +123,33 @@ Put PodMaker behind Caddy, nginx, or another reverse proxy with a certificate.
 - A single background worker asks yt-dlp for metadata, then downloads the best
   audio and converts it to MP3 (VBR quality 5) with embedded title, artist, and
   cover art. Jobs run one at a time so encoding does not hog the machine.
+- After the audio download, a second yt-dlp pass fetches manual captions first,
+  then auto-generated captions, preferring English. Subtitles are normalized to
+  WebVTT. Chapters come from yt-dlp metadata when available; otherwise PodMaker
+  reads timestamped chapter lines from the video description. Missing captions
+  or chapters never fail the episode.
 - Each RSS feed is generated on demand from that feed's finished episodes,
   newest first. Audio is served with range support, so seeking and streaming
-  work normally.
+  work normally. Transcripts and chapter files reuse the same token-scoped
+  `/media/` path, so they inherit the existing media proxy rules.
 - The UI is embedded in the binary; there is no Node build step.
+
+### Transcripts and chapters
+
+New downloads only. Existing episodes are not backfilled.
+
+PodMaker advertises transcripts with `<podcast:transcript>` (`text/vtt`, with a
+language attribute) and chapters with `<podcast:chapters>`
+(`application/json+chapters`, format version 1.2.0). Apple Podcasts has supported
+Podcasting 2.0 JSON chapter files since iOS/iPadOS 26.2, so PodMaker publishes
+RSS chapters instead of rewriting each MP3 with ID3 `CHAP`/`CTOC` frames. Older
+Apple Podcasts versions may not show those chapters, and other apps may show
+only titles or ignore the files entirely.
+
+If a video has no captions, no transcript tag is added. If it has no yt-dlp
+chapters and no recognizable timestamp list in the description, no chapters
+file is added. Either way, the audio episode still succeeds. Deleting an episode
+removes its transcript and chapter files along with its audio and artwork.
 
 Data layout:
 
@@ -135,7 +161,10 @@ data/
 ├── images/
 │   ├── <episode-id>.jpg       # episode cover from YouTube
 │   └── feed-<feed-id>-<id>.jpg|png
-├── media/<episode-id>.mp3
+├── media/
+│   ├── <episode-id>.mp3
+│   ├── <episode-id>.vtt       # transcript, when available
+│   └── <episode-id>.json      # Podcasting 2.0 chapters, when available
 └── tmp/                       # per-job scratch space
 ```
 
@@ -150,7 +179,8 @@ The feed tokens make the URLs hard to guess; they are not login. The web
 interface and API are unauthenticated, and each feed URL is visible in the UI.
 For an internet-facing deployment, keep the admin UI behind proxy
 authentication or a private network (Tailscale, VPN, LAN). Leave `/feed/`,
-`/media/`, and `/images/` reachable so podcast apps can fetch feeds and audio.
+`/media/`, and `/images/` reachable so podcast apps can fetch feeds, audio,
+transcripts, and chapters.
 
 Only single-video URLs are accepted for YouTube; playlists, channels, and URLs
 with embedded credentials are rejected. Artwork uploads are limited to JPEG/PNG
@@ -169,9 +199,11 @@ CGO_ENABLED=0 go build -o /tmp/podmaker ./cmd/podmaker
 ```
 
 Tests cover the multi-feed store and migration, feed generation, artwork
-uploads, URL normalization, the download pipeline (using a fake yt-dlp), and the
-HTTP API. The download pipeline was also verified against a real yt-dlp download
-of a short YouTube video, including inside the Docker image.
+uploads, URL normalization, transcript/chapter extraction and conversion, the
+download pipeline (using a fake yt-dlp), token-scoped media serving, and the
+HTTP API. The audio download path was previously verified against a real yt-dlp
+download of a short YouTube video, including inside the Docker image; transcript
+and chapter handling is covered with fake yt-dlp fixtures.
 
 Build the container locally with:
 
