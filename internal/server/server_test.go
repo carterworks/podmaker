@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +140,34 @@ func addReadyEpisode(t *testing.T, st *store.Store, feedID, id string) store.Epi
 		t.Fatal(err)
 	}
 	return ep
+}
+
+func addEpisodeExtras(t *testing.T, st *store.Store, id, transcript, chapters string) {
+	t.Helper()
+	ep, ok := st.Get(id)
+	if !ok {
+		t.Fatalf("episode %q not found", id)
+	}
+	if transcript != "" {
+		ep.TranscriptFile = id + ".vtt"
+		ep.TranscriptLanguage = "en"
+		if err := os.WriteFile(filepath.Join(st.MediaDir(), ep.TranscriptFile), []byte(transcript), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if chapters != "" {
+		ep.ChaptersFile = id + ".json"
+		if err := os.WriteFile(filepath.Join(st.MediaDir(), ep.ChaptersFile), []byte(chapters), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.Update(id, func(stored *store.Episode) {
+		stored.TranscriptFile = ep.TranscriptFile
+		stored.TranscriptLanguage = ep.TranscriptLanguage
+		stored.ChaptersFile = ep.ChaptersFile
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestState(t *testing.T) {
@@ -516,6 +545,87 @@ func TestMediaCannotCrossFeedTokens(t *testing.T) {
 	}
 }
 
+func TestTranscriptAndChapters(t *testing.T) {
+	s, st, feed := newTestServer(t)
+	addReadyEpisode(t, st, feed.ID, "abc")
+	transcript := "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n"
+	chapters := `{"version":"1.2.0","chapters":[{"startTime":0,"title":"Intro"}]}`
+	addEpisodeExtras(t, st, "abc", transcript, chapters)
+
+	tests := []struct {
+		name        string
+		file        string
+		body        string
+		contentType string
+	}{
+		{"transcript", "abc.vtt", transcript, "text/vtt"},
+		{"chapters", "abc.json", chapters, "application/json+chapters"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rr := serve(t, s, "GET", "/media/"+testToken+"/"+tt.file, nil)
+			if rr.Code != http.StatusOK || rr.Body.String() != tt.body {
+				t.Fatalf("status = %d, body = %q", rr.Code, rr.Body.String())
+			}
+			if got := rr.Header().Get("Content-Type"); !strings.HasPrefix(got, tt.contentType) {
+				t.Fatalf("content type = %q, want %q", got, tt.contentType)
+			}
+
+			head := serve(t, s, "HEAD", "/media/"+testToken+"/"+tt.file, nil)
+			if head.Code != http.StatusOK || head.Header().Get("Content-Length") != strconv.Itoa(len(tt.body)) {
+				t.Fatalf("HEAD status = %d, length = %q", head.Code, head.Header().Get("Content-Length"))
+			}
+
+			req := httptest.NewRequest("GET", "/media/"+testToken+"/"+tt.file, nil)
+			req.Header.Set("Range", "bytes=0-3")
+			rangeRR := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rangeRR, req)
+			if rangeRR.Code != http.StatusPartialContent || rangeRR.Body.String() != tt.body[:4] {
+				t.Fatalf("range status = %d, body = %q", rangeRR.Code, rangeRR.Body.String())
+			}
+
+			if rr := serve(t, s, "GET", "/media/wrong/"+tt.file, nil); rr.Code != http.StatusNotFound {
+				t.Fatalf("wrong token status = %d", rr.Code)
+			}
+		})
+	}
+}
+
+func TestTranscriptAndChaptersCannotCrossFeedTokens(t *testing.T) {
+	s, st, first := newTestServer(t)
+	second, err := st.AddFeed(store.Feed{Title: "Second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addReadyEpisode(t, st, second.ID, "second")
+	addEpisodeExtras(t, st, "second", "WEBVTT\n", `{"version":"1.2.0","chapters":[]}`)
+
+	for _, file := range []string{"second.vtt", "second.json"} {
+		if rr := serve(t, s, "GET", "/media/"+first.Token+"/"+file, nil); rr.Code != http.StatusNotFound {
+			t.Fatalf("cross-feed %s status = %d", file, rr.Code)
+		}
+		if rr := serve(t, s, "GET", "/media/"+second.Token+"/"+file, nil); rr.Code != http.StatusOK {
+			t.Fatalf("own %s status = %d", file, rr.Code)
+		}
+	}
+}
+
+func TestFeedAdvertisesTranscriptAndChapters(t *testing.T) {
+	s, st, feed := newTestServer(t)
+	addReadyEpisode(t, st, feed.ID, "abc")
+	addEpisodeExtras(t, st, "abc", "WEBVTT\n", `{"version":"1.2.0","chapters":[]}`)
+
+	body := serve(t, s, "GET", "/feed/"+testToken+".xml", nil).Body.String()
+	for _, want := range []string{
+		`<podcast:transcript url="https://pod.example.com/media/` + testToken + `/abc.vtt" type="text/vtt" language="en">`,
+		`<podcast:chapters url="https://pod.example.com/media/` + testToken + `/abc.json" type="application/json+chapters">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("feed missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestImage(t *testing.T) {
 	s, st, feed := newTestServer(t)
 	addReadyEpisode(t, st, feed.ID, "abc")
@@ -532,6 +642,7 @@ func TestImage(t *testing.T) {
 func TestDeleteRemovesFiles(t *testing.T) {
 	s, st, feed := newTestServer(t)
 	addReadyEpisode(t, st, feed.ID, "abc")
+	addEpisodeExtras(t, st, "abc", "WEBVTT\n", `{"version":"1.2.0","chapters":[]}`)
 
 	rr := serve(t, s, "DELETE", "/api/episodes/abc", nil)
 	if rr.Code != http.StatusNoContent {
@@ -543,6 +654,8 @@ func TestDeleteRemovesFiles(t *testing.T) {
 	for _, path := range []string{
 		filepath.Join(st.MediaDir(), "abc.mp3"),
 		filepath.Join(st.ImageDir(), "abc.jpg"),
+		filepath.Join(st.MediaDir(), "abc.vtt"),
+		filepath.Join(st.MediaDir(), "abc.json"),
 	} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("expected %s removed, err = %v", path, err)

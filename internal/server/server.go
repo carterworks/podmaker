@@ -458,6 +458,12 @@ func (s *Server) handleDeleteEpisode(w http.ResponseWriter, r *http.Request) {
 	if ep.MediaFile != "" {
 		os.Remove(filepath.Join(s.store.MediaDir(), ep.MediaFile))
 	}
+	if ep.TranscriptFile != "" {
+		os.Remove(filepath.Join(s.store.MediaDir(), ep.TranscriptFile))
+	}
+	if ep.ChaptersFile != "" {
+		os.Remove(filepath.Join(s.store.MediaDir(), ep.ChaptersFile))
+	}
 	if ep.ImageFile != "" {
 		os.Remove(filepath.Join(s.store.ImageDir(), ep.ImageFile))
 	}
@@ -534,15 +540,44 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if filepath.Base(name) != name || !strings.HasSuffix(strings.ToLower(name), ".mp3") {
+	if filepath.Base(name) != name {
 		http.NotFound(w, r)
 		return
 	}
+
+	ext := strings.ToLower(filepath.Ext(name))
 	ep, ok := s.store.Get(strings.TrimSuffix(name, filepath.Ext(name)))
-	if !ok || ep.FeedID != feed.ID || ep.Status != store.StatusReady || ep.MediaFile != name {
+	if !ok || ep.FeedID != feed.ID || ep.Status != store.StatusReady {
 		http.NotFound(w, r)
 		return
 	}
+
+	contentType := ""
+	switch ext {
+	case ".mp3":
+		if ep.MediaFile != name {
+			http.NotFound(w, r)
+			return
+		}
+		contentType = "audio/mpeg"
+	case ".vtt":
+		if ep.TranscriptFile != name {
+			http.NotFound(w, r)
+			return
+		}
+		contentType = "text/vtt; charset=utf-8"
+	case ".json":
+		if ep.ChaptersFile != name {
+			http.NotFound(w, r)
+			return
+		}
+		contentType = "application/json+chapters"
+	default:
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	http.ServeFile(w, r, filepath.Join(s.store.MediaDir(), name))
 }
