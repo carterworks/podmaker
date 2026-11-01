@@ -146,6 +146,11 @@ RSS chapters instead of rewriting each MP3 with ID3 `CHAP`/`CTOC` frames. Older
 Apple Podcasts versions may not show those chapters, and other apps may show
 only titles or ignore the files entirely.
 
+Apple's catalog ingestion only covers shows distributed through Apple
+Podcasts, so a private feed added by URL may not show transcripts or chapters in
+Apple Podcasts even though the tags are valid. Podcasting 2.0 clients can still
+use the linked files.
+
 If a video has no captions, no transcript tag is added. If it has no yt-dlp
 chapters and no recognizable timestamp list in the description, no chapters
 file is added. Either way, the audio episode still succeeds. Deleting an episode
