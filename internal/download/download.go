@@ -13,6 +13,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,14 +26,37 @@ import (
 const defaultJobTimeout = 2 * time.Hour
 
 type Metadata struct {
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	Uploader    string  `json:"uploader"`
-	Channel     string  `json:"channel"`
-	Duration    float64 `json:"duration"`
-	WebpageURL  string  `json:"webpage_url"`
-	Thumbnail   string  `json:"thumbnail"`
+	ID                string                      `json:"id"`
+	Title             string                      `json:"title"`
+	Description       string                      `json:"description"`
+	Uploader          string                      `json:"uploader"`
+	Channel           string                      `json:"channel"`
+	Duration          float64                     `json:"duration"`
+	WebpageURL        string                      `json:"webpage_url"`
+	Thumbnail         string                      `json:"thumbnail"`
+	Chapters          []MetadataChapter           `json:"chapters"`
+	Subtitles         map[string][]SubtitleFormat `json:"subtitles"`
+	AutomaticCaptions map[string][]SubtitleFormat `json:"automatic_captions"`
+}
+
+type MetadataChapter struct {
+	StartTime float64 `json:"start_time"`
+	EndTime   float64 `json:"end_time"`
+	Title     string  `json:"title"`
+}
+
+type SubtitleFormat struct {
+	Ext string `json:"ext"`
+}
+
+type chapter struct {
+	StartTime float64 `json:"startTime"`
+	Title     string  `json:"title"`
+}
+
+type chaptersDocument struct {
+	Version  string    `json:"version"`
+	Chapters []chapter `json:"chapters"`
 }
 
 type Worker struct {
@@ -133,6 +159,9 @@ func (w *Worker) run(ctx context.Context, id string) error {
 	if !ok {
 		return store.ErrNotFound
 	}
+	// A previous process may have written these before being interrupted.
+	os.Remove(filepath.Join(w.store.MediaDir(), id+".vtt"))
+	os.Remove(filepath.Join(w.store.MediaDir(), id+".json"))
 
 	meta, err := w.fetchMetadata(ctx, ep.SourceURL)
 	if err != nil {
@@ -173,6 +202,19 @@ func (w *Worker) run(ctx context.Context, id string) error {
 		return err
 	}
 
+	transcriptSrc, transcriptLanguage, err := w.fetchTranscript(ctx, ep.SourceURL, id, tmpDir, meta)
+	if err != nil {
+		w.logger.Warn("transcript unavailable", "id", id, "error", err)
+	}
+	chaptersSrc := ""
+	if entries := chaptersFor(meta); len(entries) > 0 {
+		chaptersSrc = filepath.Join(tmpDir, id+".json")
+		if err := writeChaptersFile(chaptersSrc, entries); err != nil {
+			w.logger.Warn("chapters unavailable", "id", id, "error", err)
+			chaptersSrc = ""
+		}
+	}
+
 	mediaSrc := filepath.Join(tmpDir, id+".mp3")
 	info, err := os.Stat(mediaSrc)
 	if err != nil || info.Size() == 0 {
@@ -195,16 +237,43 @@ func (w *Worker) run(ctx context.Context, id string) error {
 		imageFile = id + ".jpg"
 	}
 
+	transcriptFile := ""
+	if transcriptSrc != "" {
+		if err := os.Rename(transcriptSrc, filepath.Join(w.store.MediaDir(), id+".vtt")); err != nil {
+			w.logger.Warn("store transcript", "id", id, "error", err)
+			transcriptLanguage = ""
+		} else {
+			transcriptFile = id + ".vtt"
+		}
+	}
+	chaptersFile := ""
+	if chaptersSrc != "" {
+		if err := os.Rename(chaptersSrc, filepath.Join(w.store.MediaDir(), id+".json")); err != nil {
+			w.logger.Warn("store chapters", "id", id, "error", err)
+		} else {
+			chaptersFile = id + ".json"
+		}
+	}
+
 	if _, err := w.store.Update(id, func(ep *store.Episode) {
 		ep.Status = store.StatusReady
 		ep.Error = ""
 		ep.MediaFile = id + ".mp3"
 		ep.ImageFile = imageFile
+		ep.TranscriptFile = transcriptFile
+		ep.TranscriptLanguage = transcriptLanguage
+		ep.ChaptersFile = chaptersFile
 		ep.SizeBytes = info.Size()
 	}); err != nil {
 		os.Remove(mediaDest)
 		if imageDest != "" {
 			os.Remove(imageDest)
+		}
+		if transcriptFile != "" {
+			os.Remove(filepath.Join(w.store.MediaDir(), transcriptFile))
+		}
+		if chaptersFile != "" {
+			os.Remove(filepath.Join(w.store.MediaDir(), chaptersFile))
 		}
 		return err
 	}
@@ -255,6 +324,274 @@ func (w *Worker) fetchAudio(ctx context.Context, sourceURL, id, tmpDir string) e
 	cmd.Stderr = &output
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("download audio: %w%s", err, suffix(output.String()))
+	}
+	return nil
+}
+
+func (w *Worker) fetchTranscript(ctx context.Context, sourceURL, id, tmpDir string, meta Metadata) (string, string, error) {
+	lang, automatic, ok := selectSubtitle(meta)
+	if !ok {
+		return "", "", nil
+	}
+
+	args := []string{
+		"--ignore-config",
+		"--no-playlist",
+		"--no-warnings",
+		"--no-progress",
+		"--skip-download",
+		"--sub-format", "vtt/srt/best",
+		"--convert-subs", "vtt",
+		"--sub-langs", lang,
+	}
+	if automatic {
+		args = append(args, "--write-auto-subs")
+	} else {
+		args = append(args, "--write-subs")
+	}
+	args = append(args,
+		"--output", filepath.Join(tmpDir, id+".%(ext)s"),
+		"--",
+		sourceURL,
+	)
+	cmd := exec.CommandContext(ctx, w.ytdlp, args...)
+	var output tailBuffer
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	runErr := cmd.Run()
+
+	src := findSubtitleFile(tmpDir, id)
+	if src == "" {
+		if runErr != nil {
+			return "", "", fmt.Errorf("fetch subtitles: %w%s", runErr, suffix(output.String()))
+		}
+		return "", "", nil
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return "", "", fmt.Errorf("read subtitles: %w", err)
+	}
+	normalized, err := normalizeSubtitle(data, strings.ToLower(filepath.Ext(src)))
+	if err != nil {
+		return "", "", err
+	}
+	dest := filepath.Join(tmpDir, id+".vtt")
+	if err := os.WriteFile(dest, normalized, 0o644); err != nil {
+		return "", "", fmt.Errorf("normalize subtitles: %w", err)
+	}
+	return dest, subtitleLanguage(lang), nil
+}
+
+func selectSubtitle(meta Metadata) (string, bool, bool) {
+	sources := []struct {
+		tracks    map[string][]SubtitleFormat
+		automatic bool
+	}{
+		{meta.Subtitles, false},
+		{meta.AutomaticCaptions, true},
+	}
+	for _, source := range sources {
+		if lang, ok := findLanguage(source.tracks, func(key string) bool {
+			return strings.EqualFold(key, "en")
+		}); ok {
+			return lang, source.automatic, true
+		}
+	}
+	for _, source := range sources {
+		if lang, ok := findLanguage(source.tracks, func(key string) bool {
+			key = strings.ToLower(key)
+			return strings.HasPrefix(key, "en-") || strings.HasPrefix(key, "en_")
+		}); ok {
+			return lang, source.automatic, true
+		}
+	}
+	for _, source := range sources {
+		if lang, ok := findLanguage(source.tracks, func(string) bool { return true }); ok {
+			return lang, source.automatic, true
+		}
+	}
+	return "", false, false
+}
+
+func findLanguage(tracks map[string][]SubtitleFormat, match func(string) bool) (string, bool) {
+	keys := make([]string, 0, len(tracks))
+	for key, formats := range tracks {
+		if len(formats) == 0 || strings.Contains(strings.ToLower(key), "live_chat") {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if match(key) {
+			return key, true
+		}
+	}
+	return "", false
+}
+
+func subtitleLanguage(lang string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en-orig") {
+		return "en"
+	}
+	return strings.TrimSpace(lang)
+}
+
+func findSubtitleFile(dir, id string) string {
+	patterns := []string{
+		filepath.Join(dir, id+".*.vtt"),
+		filepath.Join(dir, id+".*.srt"),
+		filepath.Join(dir, id+".vtt"),
+		filepath.Join(dir, id+".srt"),
+	}
+	for _, pattern := range patterns {
+		matches, _ := filepath.Glob(pattern)
+		if len(matches) > 0 {
+			sort.Strings(matches)
+			return matches[0]
+		}
+	}
+	return ""
+}
+
+func normalizeSubtitle(data []byte, ext string) ([]byte, error) {
+	text := strings.TrimPrefix(string(data), "\ufeff")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	text = strings.ToValidUTF8(text, "")
+
+	if ext == ".srt" {
+		return srtToVTT(text), nil
+	}
+	text = strings.TrimLeft(text, "\n")
+	if !strings.HasPrefix(strings.ToUpper(text), "WEBVTT") {
+		text = "WEBVTT\n\n" + text
+	}
+	if !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return []byte(text), nil
+}
+
+func srtToVTT(srt string) []byte {
+	lines := strings.Split(srt, "\n")
+	out := make([]string, 0, len(lines)+2)
+	out = append(out, "WEBVTT", "")
+	for i, line := range lines {
+		line = strings.TrimRight(line, " \t")
+		trimmed := strings.TrimSpace(line)
+		if isDigits(trimmed) && i+1 < len(lines) && strings.Contains(lines[i+1], "-->") {
+			continue
+		}
+		if strings.Contains(line, "-->") {
+			line = strings.ReplaceAll(line, ",", ".")
+		}
+		out = append(out, line)
+	}
+	return []byte(strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n")
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func chaptersFor(meta Metadata) []chapter {
+	if len(meta.Chapters) > 0 {
+		out := make([]chapter, 0, len(meta.Chapters))
+		for _, c := range meta.Chapters {
+			title := cleanChapterTitle(c.Title)
+			if title == "" || c.StartTime < 0 || math.IsNaN(c.StartTime) || math.IsInf(c.StartTime, 0) {
+				continue
+			}
+			out = append(out, chapter{StartTime: c.StartTime, Title: title})
+		}
+		return normalizeChapters(out)
+	}
+	return parseDescriptionChapters(meta.Description, meta.Duration)
+}
+
+var descriptionChapterPattern = regexp.MustCompile(`^\s*(?:\(\s*|\[\s*)?(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?:[.,]\d{1,3})?(?:\s*\)|\s*\])?\s*(?:[-–—:|]\s*|\s+)(\S.*?)\s*$`)
+
+func parseDescriptionChapters(description string, duration float64) []chapter {
+	var out []chapter
+	for _, line := range strings.Split(description, "\n") {
+		match := descriptionChapterPattern.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		hours := 0
+		if match[1] != "" {
+			hours, _ = strconv.Atoi(match[1])
+		}
+		minutes, _ := strconv.Atoi(match[2])
+		seconds, _ := strconv.Atoi(match[3])
+		if seconds > 59 {
+			continue
+		}
+		start := float64(hours*3600 + minutes*60 + seconds)
+		if duration > 0 && start > duration+1 {
+			continue
+		}
+		title := cleanChapterTitle(match[4])
+		if title == "" {
+			continue
+		}
+		out = append(out, chapter{StartTime: start, Title: title})
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return normalizeChapters(out)
+}
+
+func normalizeChapters(chapters []chapter) []chapter {
+	sort.SliceStable(chapters, func(i, j int) bool {
+		return chapters[i].StartTime < chapters[j].StartTime
+	})
+	out := chapters[:0]
+	for _, c := range chapters {
+		c.StartTime = math.Round(c.StartTime*1000) / 1000
+		if len(out) > 0 && out[len(out)-1].StartTime == c.StartTime {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func cleanChapterTitle(s string) string {
+	s = strings.ToValidUTF8(s, "")
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			return ' '
+		case r < 0x20 || r == 0x7f:
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func writeChaptersFile(path string, chapters []chapter) error {
+	data, err := json.MarshalIndent(chaptersDocument{
+		Version:  "1.2.0",
+		Chapters: chapters,
+	}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode chapters: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("write chapters: %w", err)
 	}
 	return nil
 }

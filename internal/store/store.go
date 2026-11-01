@@ -32,20 +32,23 @@ var ErrNotFound = errors.New("episode not found")
 var ErrFeedNotFound = errors.New("feed not found")
 
 type Episode struct {
-	ID              string    `json:"id"`
-	FeedID          string    `json:"feedId"`
-	SourceURL       string    `json:"sourceUrl"`
-	SourceID        string    `json:"sourceId,omitempty"`
-	Title           string    `json:"title"`
-	Description     string    `json:"description,omitempty"`
-	Author          string    `json:"author,omitempty"`
-	DurationSeconds int       `json:"durationSeconds,omitempty"`
-	Published       time.Time `json:"published"`
-	Status          Status    `json:"status"`
-	Error           string    `json:"error,omitempty"`
-	MediaFile       string    `json:"mediaFile,omitempty"`
-	ImageFile       string    `json:"imageFile,omitempty"`
-	SizeBytes       int64     `json:"sizeBytes,omitempty"`
+	ID                 string    `json:"id"`
+	FeedID             string    `json:"feedId"`
+	SourceURL          string    `json:"sourceUrl"`
+	SourceID           string    `json:"sourceId,omitempty"`
+	Title              string    `json:"title"`
+	Description        string    `json:"description,omitempty"`
+	Author             string    `json:"author,omitempty"`
+	DurationSeconds    int       `json:"durationSeconds,omitempty"`
+	Published          time.Time `json:"published"`
+	Status             Status    `json:"status"`
+	Error              string    `json:"error,omitempty"`
+	MediaFile          string    `json:"mediaFile,omitempty"`
+	ImageFile          string    `json:"imageFile,omitempty"`
+	TranscriptFile     string    `json:"transcriptFile,omitempty"`
+	TranscriptLanguage string    `json:"transcriptLanguage,omitempty"`
+	ChaptersFile       string    `json:"chaptersFile,omitempty"`
+	SizeBytes          int64     `json:"sizeBytes,omitempty"`
 }
 
 type Feed struct {
