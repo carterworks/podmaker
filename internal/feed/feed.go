@@ -2,18 +2,23 @@
 package feed
 
 import (
+	"encoding/xml"
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
-
-	"github.com/eduncan911/podcast"
 
 	"github.com/carterworks/podmaker/internal/store"
 )
 
-const genericDescription = "Audio from YouTube."
+const (
+	genericDescription = "Audio from YouTube."
+	atomNamespace      = "http://www.w3.org/2005/Atom"
+	itunesNamespace    = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+	podcastNamespace   = "https://podcastindex.org/namespace/1.0"
+)
 
 type Options struct {
 	Title       string
@@ -26,6 +31,98 @@ type Options struct {
 	FeedURL     string
 	Token       string
 	CoverURL    string
+}
+
+type rssDocument struct {
+	XMLName   xml.Name   `xml:"rss"`
+	Version   string     `xml:"version,attr"`
+	AtomNS    string     `xml:"xmlns:atom,attr,omitempty"`
+	ITunesNS  string     `xml:"xmlns:itunes,attr"`
+	PodcastNS string     `xml:"xmlns:podcast,attr"`
+	Channel   rssChannel `xml:"channel"`
+}
+
+type rssChannel struct {
+	Title            string           `xml:"title"`
+	Link             string           `xml:"link"`
+	Description      string           `xml:"description"`
+	Category         string           `xml:"category,omitempty"`
+	Generator        string           `xml:"generator,omitempty"`
+	Language         string           `xml:"language,omitempty"`
+	LastBuildDate    string           `xml:"lastBuildDate,omitempty"`
+	PubDate          string           `xml:"pubDate,omitempty"`
+	Image            *channelImage    `xml:"image,omitempty"`
+	AtomLink         *atomLink        `xml:"atom:link,omitempty"`
+	ITunesAuthor     string           `xml:"itunes:author,omitempty"`
+	ITunesSummary    *cdata           `xml:"itunes:summary,omitempty"`
+	ITunesImage      *itunesImage     `xml:"itunes:image,omitempty"`
+	ITunesExplicit   string           `xml:"itunes:explicit,omitempty"`
+	ITunesOwner      *itunesOwner     `xml:"itunes:owner,omitempty"`
+	ITunesCategories []itunesCategory `xml:"itunes:category,omitempty"`
+	Items            []rssItem        `xml:"item"`
+}
+
+type rssItem struct {
+	Title          string             `xml:"title"`
+	Link           string             `xml:"link"`
+	Description    string             `xml:"description"`
+	GUID           string             `xml:"guid"`
+	PubDate        string             `xml:"pubDate,omitempty"`
+	Enclosure      enclosure          `xml:"enclosure"`
+	ITunesAuthor   string             `xml:"itunes:author,omitempty"`
+	ITunesExplicit string             `xml:"itunes:explicit,omitempty"`
+	ITunesDuration string             `xml:"itunes:duration,omitempty"`
+	ITunesSummary  *cdata             `xml:"itunes:summary,omitempty"`
+	ITunesImage    *itunesImage       `xml:"itunes:image,omitempty"`
+	Transcript     *podcastTranscript `xml:"podcast:transcript,omitempty"`
+	Chapters       *podcastChapters   `xml:"podcast:chapters,omitempty"`
+}
+
+type channelImage struct {
+	URL   string `xml:"url"`
+	Title string `xml:"title"`
+	Link  string `xml:"link"`
+}
+
+type atomLink struct {
+	HREF string `xml:"href,attr"`
+	Rel  string `xml:"rel,attr"`
+	Type string `xml:"type,attr"`
+}
+
+type itunesImage struct {
+	HREF string `xml:"href,attr"`
+}
+
+type itunesOwner struct {
+	Name  string `xml:"itunes:name"`
+	Email string `xml:"itunes:email"`
+}
+
+type itunesCategory struct {
+	Text       string           `xml:"text,attr"`
+	Categories []itunesCategory `xml:"itunes:category,omitempty"`
+}
+
+type enclosure struct {
+	URL    string `xml:"url,attr"`
+	Length string `xml:"length,attr"`
+	Type   string `xml:"type,attr"`
+}
+
+type podcastTranscript struct {
+	URL      string `xml:"url,attr"`
+	Type     string `xml:"type,attr"`
+	Language string `xml:"language,attr,omitempty"`
+}
+
+type podcastChapters struct {
+	URL  string `xml:"url,attr"`
+	Type string `xml:"type,attr"`
+}
+
+type cdata struct {
+	Text string `xml:",cdata"`
 }
 
 // Build returns an RSS document containing only episodes with playable media.
@@ -42,27 +139,52 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		return ready[i].Published.After(ready[j].Published)
 	})
 
-	now := time.Now().UTC()
-	p := podcast.New(
-		clean(opts.Title),
-		siteURL+"/",
-		clean(opts.Description),
-		&now,
-		&now,
-	)
-	p.Language = opts.Language
-	p.IExplicit = "false"
+	now := time.Now().UTC().Format(time.RFC1123Z)
+	doc := rssDocument{
+		Version:   "2.0",
+		ITunesNS:  itunesNamespace,
+		PodcastNS: podcastNamespace,
+		Channel: rssChannel{
+			Title:       clean(opts.Title),
+			Link:        siteURL + "/",
+			Description: clean(opts.Description),
+			Generator:   "PodMaker",
+			Language:    opts.Language,
+			PubDate:     now,
+			Image: &channelImage{
+				URL:   opts.CoverURL,
+				Title: clean(opts.Title),
+				Link:  siteURL + "/",
+			},
+			ITunesExplicit: "false",
+		},
+	}
+	if opts.FeedURL != "" {
+		doc.AtomNS = atomNamespace
+		doc.Channel.AtomLink = &atomLink{
+			HREF: opts.FeedURL,
+			Rel:  "self",
+			Type: "application/rss+xml",
+		}
+	}
+	if opts.CoverURL == "" {
+		doc.Channel.Image = nil
+	}
 	if author := clean(opts.Author); author != "" {
-		p.IAuthor = author
+		doc.Channel.ITunesAuthor = author
+		if opts.Email != "" {
+			doc.Channel.ITunesOwner = &itunesOwner{Name: author, Email: opts.Email}
+		}
 	}
-	if opts.Email != "" {
-		p.IOwner = &podcast.Author{Name: clean(opts.Author), Email: opts.Email}
+	if description := clean(opts.Description); description != "" {
+		doc.Channel.ITunesSummary = &cdata{Text: description}
 	}
-	p.AddAtomLink(opts.FeedURL)
-	p.AddCategory(opts.Category, nil)
-	p.AddSummary(clean(opts.Description))
 	if opts.CoverURL != "" {
-		p.AddImage(opts.CoverURL)
+		doc.Channel.ITunesImage = &itunesImage{HREF: opts.CoverURL}
+	}
+	if category := clean(opts.Category); category != "" {
+		doc.Channel.Category = category
+		doc.Channel.ITunesCategories = []itunesCategory{{Text: category}}
 	}
 
 	for _, ep := range ready {
@@ -80,36 +202,81 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		}
 		guid := ep.SourceURL
 		if guid == "" {
-			guid = mediaURL(siteURL, opts.Token, ep)
+			guid = mediaURL(siteURL, opts.Token, ep.MediaFile)
 		}
 
-		item := podcast.Item{
+		published := ep.Published
+		itemAuthor := clean(ep.Author)
+		if itemAuthor == "" {
+			itemAuthor = clean(opts.Author)
+		}
+		item := rssItem{
 			Title:       title,
 			Link:        link,
 			Description: description,
 			GUID:        guid,
-			IAuthor:     clean(ep.Author),
-			IExplicit:   "false",
+			PubDate:     published.Format(time.RFC1123Z),
+			Enclosure: enclosure{
+				URL:    mediaURL(siteURL, opts.Token, ep.MediaFile),
+				Length: strconv.FormatInt(ep.SizeBytes, 10),
+				Type:   "audio/mpeg",
+			},
+			ITunesAuthor:   itemAuthor,
+			ITunesExplicit: "false",
+			ITunesDuration: formatDuration(int64(ep.DurationSeconds)),
+			ITunesSummary:  &cdata{Text: description},
 		}
-		item.AddEnclosure(mediaURL(siteURL, opts.Token, ep), podcast.MP3, ep.SizeBytes)
-		published := ep.Published
-		item.AddPubDate(&published)
-		item.AddDuration(int64(ep.DurationSeconds))
-		item.AddSummary(description)
 		// Episode artwork deliberately inherits the channel image below.
 		// YouTube thumbnails are 16:9 and too small for Apple's podcast artwork
 		// rules, so they stay in the web UI rather than the feed.
-
-		if _, err := p.AddItem(item); err != nil {
-			return nil, fmt.Errorf("add feed item %q: %w", ep.ID, err)
+		if opts.CoverURL != "" {
+			item.ITunesImage = &itunesImage{HREF: opts.CoverURL}
 		}
+		if ep.TranscriptFile != "" {
+			item.Transcript = &podcastTranscript{
+				URL:      mediaURL(siteURL, opts.Token, ep.TranscriptFile),
+				Type:     "text/vtt",
+				Language: ep.TranscriptLanguage,
+			}
+		}
+		if ep.ChaptersFile != "" {
+			item.Chapters = &podcastChapters{
+				URL:  mediaURL(siteURL, opts.Token, ep.ChaptersFile),
+				Type: "application/json+chapters",
+			}
+		}
+		doc.Channel.Items = append(doc.Channel.Items, item)
 	}
 
-	return p.Bytes(), nil
+	data, err := xml.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode feed: %w", err)
+	}
+	return append([]byte(xml.Header), append(data, '\n')...), nil
 }
 
-func mediaURL(siteURL, token string, ep store.Episode) string {
-	return siteURL + "/media/" + url.PathEscape(token) + "/" + url.PathEscape(ep.MediaFile)
+func mediaURL(siteURL, token, name string) string {
+	return siteURL + "/media/" + url.PathEscape(token) + "/" + url.PathEscape(name)
+}
+
+func formatDuration(duration int64) string {
+	if duration <= 0 {
+		return ""
+	}
+	h := duration / 3600
+	duration = duration % 3600
+	m := duration / 60
+	s := duration % 60
+	if h > 9 {
+		return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
+	}
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	if m > 9 {
+		return fmt.Sprintf("%02d:%02d", m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
 }
 
 // clean removes characters that are invalid in XML 1.0 and trims outer space.

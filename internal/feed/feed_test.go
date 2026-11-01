@@ -32,6 +32,16 @@ type parsedFeed struct {
 			Image struct {
 				HREF string `xml:"href,attr"`
 			} `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd image"`
+			ITunesAuthor string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd author"`
+			Transcript   struct {
+				URL      string `xml:"url,attr"`
+				Type     string `xml:"type,attr"`
+				Language string `xml:"language,attr"`
+			} `xml:"https://podcastindex.org/namespace/1.0 transcript"`
+			Chapters struct {
+				URL  string `xml:"url,attr"`
+				Type string `xml:"type,attr"`
+			} `xml:"https://podcastindex.org/namespace/1.0 chapters"`
 		} `xml:"item"`
 	} `xml:"channel"`
 }
@@ -140,6 +150,58 @@ func TestBuildFeed(t *testing.T) {
 	}
 }
 
+func TestBuildAdvertisesTranscriptsAndChapters(t *testing.T) {
+	opts := testOption()
+	eps := []store.Episode{
+		{
+			ID:                 "with-extras",
+			SourceURL:          "https://www.youtube.com/watch?v=abc",
+			Title:              "With extras",
+			Published:          time.Now(),
+			Status:             store.StatusReady,
+			MediaFile:          "with-extras.mp3",
+			TranscriptFile:     "with-extras.vtt",
+			TranscriptLanguage: "en",
+			ChaptersFile:       "with-extras.json",
+			SizeBytes:          10,
+		},
+		{
+			ID:        "plain",
+			SourceURL: "https://www.youtube.com/watch?v=def",
+			Title:     "Plain",
+			Published: time.Now().Add(-time.Hour),
+			Status:    store.StatusReady,
+			MediaFile: "plain.mp3",
+			SizeBytes: 10,
+		},
+	}
+	data, err := Build(eps, opts)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if !strings.Contains(string(data), `xmlns:podcast="https://podcastindex.org/namespace/1.0"`) {
+		t.Fatalf("missing podcast namespace:\n%s", data)
+	}
+	f := parse(t, data)
+	withExtras := f.Channel.Items[0]
+	if withExtras.Transcript.URL != "https://pod.example.com/media/secret/with-extras.vtt" {
+		t.Fatalf("unexpected transcript URL: %q", withExtras.Transcript.URL)
+	}
+	if withExtras.Transcript.Type != "text/vtt" || withExtras.Transcript.Language != "en" {
+		t.Fatalf("unexpected transcript attrs: %+v", withExtras.Transcript)
+	}
+	if withExtras.Chapters.URL != "https://pod.example.com/media/secret/with-extras.json" {
+		t.Fatalf("unexpected chapters URL: %q", withExtras.Chapters.URL)
+	}
+	if withExtras.Chapters.Type != "application/json+chapters" {
+		t.Fatalf("unexpected chapters type: %q", withExtras.Chapters.Type)
+	}
+	plain := f.Channel.Items[1]
+	if plain.Transcript.URL != "" || plain.Chapters.URL != "" {
+		t.Fatalf("plain episode has extra tags: %+v", plain)
+	}
+}
+
 func TestBuildEmptyFeed(t *testing.T) {
 	data, err := Build(nil, testOption())
 	if err != nil {
@@ -189,8 +251,11 @@ func TestBuildFallsBackToGenericDescription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	parse(t, data)
 	if !strings.Contains(string(data), "<description>Audio from YouTube.</description>") {
 		t.Fatalf("expected generic description fallback:\n%s", data)
+	}
+	f := parse(t, data)
+	if f.Channel.Items[0].ITunesAuthor != "Carter" {
+		t.Fatalf("item author = %q, want channel author", f.Channel.Items[0].ITunesAuthor)
 	}
 }
