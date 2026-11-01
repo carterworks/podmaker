@@ -96,9 +96,9 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		item.AddPubDate(&published)
 		item.AddDuration(int64(ep.DurationSeconds))
 		item.AddSummary(description)
-		if ep.ImageFile != "" {
-			item.AddImage(siteURL + "/images/" + url.PathEscape(opts.Token) + "/" + url.PathEscape(ep.ImageFile))
-		}
+		// Episode artwork deliberately inherits the channel image below.
+		// YouTube thumbnails are 16:9 and too small for Apple's podcast artwork
+		// rules, so they stay in the web UI rather than the feed.
 
 		if _, err := p.AddItem(item); err != nil {
 			return nil, fmt.Errorf("add feed item %q: %w", ep.ID, err)

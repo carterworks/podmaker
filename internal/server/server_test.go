@@ -419,16 +419,20 @@ func TestFeed(t *testing.T) {
 		t.Fatalf("content type = %q", got)
 	}
 	body := rr.Body.String()
+	defaultURL := "https://pod.example.com/images/" + testToken + "/" + defaultArtworkName
 	for _, want := range []string{
 		"<title>Test Podcast</title>",
 		"<title>A ready episode</title>",
 		"https://pod.example.com/media/" + testToken + "/abc.mp3",
-		"https://pod.example.com/images/" + testToken + "/abc.jpg",
+		defaultURL,
 		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("feed missing %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "/abc.jpg") {
+		t.Fatalf("feed leaked the 16:9 episode thumbnail into artwork:\n%s", body)
 	}
 
 	if rr := serve(t, s, "GET", "/feed/wrong.xml", nil); rr.Code != http.StatusNotFound {

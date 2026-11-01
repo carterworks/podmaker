@@ -61,7 +61,7 @@ func parse(t *testing.T, data []byte) parsedFeed {
 
 func TestBuildFeed(t *testing.T) {
 	opts := testOption()
-	opts.CoverURL = "https://pod.example.com/images/secret/new.jpg"
+	opts.CoverURL = "https://pod.example.com/images/secret/cover.jpg"
 	eps := []store.Episode{
 		{
 			ID:              "new",
@@ -132,7 +132,7 @@ func TestBuildFeed(t *testing.T) {
 	if item.Duration != "1:02:05" {
 		t.Fatalf("unexpected duration: %q", item.Duration)
 	}
-	if item.Image.HREF != "https://pod.example.com/images/secret/new.jpg" {
+	if item.Image.HREF != "https://pod.example.com/images/secret/cover.jpg" {
 		t.Fatalf("unexpected item image: %q", item.Image.HREF)
 	}
 	if f.Channel.Items[1].GUID != "https://www.youtube.com/watch?v=def" {

@@ -592,14 +592,12 @@ func (s *Server) feedView(r *http.Request, feed store.Feed) feedView {
 	return view
 }
 
-// feedImageFile picks the feed's own artwork, then the newest episode cover,
-// then the bundled default cover.
+// feedImageFile picks the feed's own artwork or the bundled square default.
+// It never uses a YouTube thumbnail: those are 16:9 and too small for Apple
+// Podcasts channel artwork.
 func (s *Server) feedImageFile(feed store.Feed) string {
 	if feed.ImageFile != "" {
 		return feed.ImageFile
-	}
-	if ep, ok := s.latestFeedImage(feed.ID); ok {
-		return ep.ImageFile
 	}
 	return defaultArtworkName
 }
@@ -628,15 +626,6 @@ func (s *Server) episodeView(ep store.Episode, token string) episodeView {
 		view.ImageURL = "/images/" + escapedToken + "/" + url.PathEscape(ep.ImageFile)
 	}
 	return view
-}
-
-func (s *Server) latestFeedImage(feedID string) (store.Episode, bool) {
-	for _, ep := range s.store.ListByFeed(feedID) {
-		if ep.Status == store.StatusReady && ep.ImageFile != "" {
-			return ep, true
-		}
-	}
-	return store.Episode{}, false
 }
 
 func (s *Server) imageURL(feed store.Feed, name string) string {
