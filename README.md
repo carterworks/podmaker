@@ -112,6 +112,30 @@ Each feed is independent: switching feeds changes the feed card, the add-video
 target, and the episode library below. Most podcast apps require an HTTPS feed.
 Put PodMaker behind Caddy, nginx, or another reverse proxy with a certificate.
 
+### Sharing from an iOS share sheet
+
+PodMaker accepts two optional query parameters:
+
+- `url` — the video URL to stage in the add form.
+- `feed` — the title (or id) of the feed to select. Matching is
+  case-insensitive; if nothing matches, PodMaker keeps your current feed and
+  says so.
+
+Both parameters only prefill the page. Nothing is added until you tap **Add
+episode**, so a shared link can't queue downloads by itself. After staging,
+PodMaker removes the parameters from the address bar.
+
+The iOS share sheet can't target a web page directly, so use a Shortcut:
+
+1. In Shortcuts, create a shortcut and turn on **Show in Share Sheet** for URLs.
+2. Add **URL Encode** with **Shortcut Input**.
+3. Add **Text** with
+   `https://podmaker.example.com/?feed=Morning%20Brief&url=` followed by the
+   encoded text, then add **Open URLs** with that text.
+
+Running the shortcut from YouTube's share sheet opens PodMaker with the video
+ready; tap **Add episode**.
+
 ## How it works
 
 - Each feed has a title, description, optional artwork, and a unique random URL

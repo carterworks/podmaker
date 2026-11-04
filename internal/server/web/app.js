@@ -56,6 +56,7 @@
 
   let state = { feeds: [], episodes: [] };
   let activeFeedID = readActiveFeed();
+  let pendingShare = readShareParams();
   let pollTimer = null;
   let copyLabelTimer = null;
   let loading = false;
@@ -71,6 +72,67 @@
       return window.localStorage.getItem("podmaker.activeFeed") || "";
     } catch {
       return "";
+    }
+  }
+
+  function readShareParams() {
+    const params = new URLSearchParams(window.location.search);
+    const url = (params.get("url") || "").trim();
+    const feedName = (params.get("feed") || "").trim();
+    if (!url && !feedName) return null;
+    return { url, feedName };
+  }
+
+  function clearShareParams() {
+    const params = new URLSearchParams(window.location.search);
+    params.delete("url");
+    params.delete("feed");
+    const search = params.toString();
+    const next = window.location.pathname + (search ? `?${search}` : "") + window.location.hash;
+    window.history.replaceState(null, "", next);
+  }
+
+  function findFeed(name) {
+    return (
+      state.feeds.find((feed) => feed.id === name) ||
+      state.feeds.find((feed) => (feed.title || "").trim().toLowerCase() === name.toLowerCase()) ||
+      null
+    );
+  }
+
+  function isWebURL(value) {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+
+  function applyShareParams() {
+    if (!pendingShare) return;
+    const share = pendingShare;
+    pendingShare = null;
+    clearShareParams();
+
+    const feed = share.feedName ? findFeed(share.feedName) : null;
+    if (feed) setActiveFeed(feed.id);
+
+    if (share.url) {
+      if (!isWebURL(share.url)) {
+        toast("The shared link isn't a web URL.", "error");
+        return;
+      }
+      ui.input.value = share.url;
+    }
+
+    if (share.feedName && !feed) {
+      toast(`No feed named “${share.feedName}”. Pick a feed before adding.`, "error");
+      return;
+    }
+    if (share.url) {
+      const target = activeFeed();
+      toast(target ? `Ready to add to ${target.title}. Press Add episode.` : "Link ready. Create a feed first.");
     }
   }
 
@@ -112,6 +174,7 @@
       };
       ensureActiveFeed();
       render();
+      applyShareParams();
     } catch {
       if (!silent) {
         ui.feedHeading.textContent = "Feed unavailable";
