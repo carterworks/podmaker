@@ -32,6 +32,7 @@ type Options struct {
 	Token       string
 	CoverURL    string
 	Chapters    map[string][]Chapter
+	Versions    map[string]string
 }
 
 // Chapter mirrors the Podcasting 2.0 chapters file for the parts the feed
@@ -214,7 +215,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		}
 		guid := ep.SourceURL
 		if guid == "" {
-			guid = mediaURL(siteURL, opts.Token, ep.MediaFile)
+			guid = mediaURL(siteURL, opts.Token, ep.MediaFile, "")
 		}
 
 		published := ep.Published
@@ -229,7 +230,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 			GUID:        guid,
 			PubDate:     published.Format(time.RFC1123Z),
 			Enclosure: enclosure{
-				URL:    mediaURL(siteURL, opts.Token, ep.MediaFile),
+				URL:    mediaURL(siteURL, opts.Token, ep.MediaFile, ""),
 				Length: strconv.FormatInt(ep.SizeBytes, 10),
 				Type:   "audio/mpeg",
 			},
@@ -246,7 +247,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		}
 		if ep.TranscriptFile != "" {
 			item.Transcript = &podcastTranscript{
-				URL:      mediaURL(siteURL, opts.Token, ep.TranscriptFile),
+				URL:      mediaURL(siteURL, opts.Token, ep.TranscriptFile, opts.Versions[ep.TranscriptFile]),
 				Type:     "text/vtt",
 				Language: ep.TranscriptLanguage,
 				Rel:      "captions",
@@ -254,7 +255,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		}
 		if ep.ChaptersFile != "" {
 			item.Chapters = &podcastChapters{
-				URL:  mediaURL(siteURL, opts.Token, ep.ChaptersFile),
+				URL:  mediaURL(siteURL, opts.Token, ep.ChaptersFile, opts.Versions[ep.ChaptersFile]),
 				Type: "application/json+chapters",
 			}
 		}
@@ -318,8 +319,12 @@ func formatChapterTime(seconds float64) string {
 	return fmt.Sprintf("%02d:%02d:%02d", total/3600, total%3600/60, total%60)
 }
 
-func mediaURL(siteURL, token, name string) string {
-	return siteURL + "/media/" + url.PathEscape(token) + "/" + url.PathEscape(name)
+func mediaURL(siteURL, token, name, version string) string {
+	u := siteURL + "/media/" + url.PathEscape(token) + "/" + url.PathEscape(name)
+	if version != "" {
+		u += "?v=" + url.QueryEscape(version)
+	}
+	return u
 }
 
 func formatDuration(duration int64) string {

@@ -186,6 +186,9 @@ removes its transcript and chapter files along with its audio and artwork.
 
 Transcripts written by older versions are rewritten into the clean WebVTT
 format on startup, so existing episodes do not need to be re-downloaded.
+Transcript and chapter URLs carry an `?v=` value derived from the file's
+modification time so podcast apps fetch the new copy; audio enclosure URLs stay
+stable.
 
 Data layout:
 

@@ -620,13 +620,38 @@ func TestFeedAdvertisesTranscriptAndChapters(t *testing.T) {
 
 	body := serve(t, s, "GET", "/feed/"+testToken+".xml", nil).Body.String()
 	for _, want := range []string{
-		`<podcast:transcript url="https://pod.example.com/media/` + testToken + `/abc.vtt" type="text/vtt" language="en" rel="captions">`,
-		`<podcast:chapters url="https://pod.example.com/media/` + testToken + `/abc.json" type="application/json+chapters">`,
+		`<podcast:transcript url="https://pod.example.com/media/` + testToken + `/abc.vtt?v=`,
+		`" type="text/vtt" language="en" rel="captions">`,
+		`<podcast:chapters url="https://pod.example.com/media/` + testToken + `/abc.json?v=`,
+		`" type="application/json+chapters">`,
 		"Chapters:\n00:00:00 Intro\n00:01:00 Main topic\n00:02:00 Wrap up",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("feed missing %q:\n%s", want, body)
 		}
+	}
+}
+
+func TestMediaVersionsTrackExtraFilesOnly(t *testing.T) {
+	s, st, feed := newTestServer(t)
+	addReadyEpisode(t, st, feed.ID, "abc")
+	addEpisodeExtras(t, st, "abc", "WEBVTT\n", `{"version":"1.2.0","chapters":[]}`)
+
+	versions := s.mediaVersions(feed.ID)
+	transcriptVersion := versions["abc.vtt"]
+	if transcriptVersion == "" || versions["abc.json"] == "" {
+		t.Fatalf("extra files are not versioned: %+v", versions)
+	}
+	if _, ok := versions["abc.mp3"]; ok {
+		t.Fatalf("audio should not be versioned: %+v", versions)
+	}
+
+	old := time.Unix(1000, 0)
+	if err := os.Chtimes(filepath.Join(st.MediaDir(), "abc.vtt"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.mediaVersions(feed.ID)["abc.vtt"]; got == transcriptVersion {
+		t.Fatalf("transcript version did not change: %q", got)
 	}
 }
 

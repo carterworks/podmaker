@@ -203,6 +203,41 @@ func TestBuildAdvertisesTranscriptsAndChapters(t *testing.T) {
 	}
 }
 
+func TestBuildVersionsExtrasWithoutChangingEnclosure(t *testing.T) {
+	opts := testOption()
+	opts.Versions = map[string]string{
+		"with-extras.vtt":  "111",
+		"with-extras.json": "222",
+	}
+	eps := []store.Episode{
+		{
+			ID:             "with-extras",
+			SourceURL:      "https://www.youtube.com/watch?v=abc",
+			Title:          "With extras",
+			Published:      time.Now(),
+			Status:         store.StatusReady,
+			MediaFile:      "with-extras.mp3",
+			TranscriptFile: "with-extras.vtt",
+			ChaptersFile:   "with-extras.json",
+			SizeBytes:      10,
+		},
+	}
+	data, err := Build(eps, opts)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	body := string(data)
+	for _, want := range []string{
+		`<enclosure url="https://pod.example.com/media/secret/with-extras.mp3"`,
+		`<podcast:transcript url="https://pod.example.com/media/secret/with-extras.vtt?v=111"`,
+		`<podcast:chapters url="https://pod.example.com/media/secret/with-extras.json?v=222"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("feed missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestBuildWritesChaptersIntoShowNotes(t *testing.T) {
 	opts := testOption()
 	opts.Chapters = map[string][]Chapter{

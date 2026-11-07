@@ -523,6 +523,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		Token:       f.Token,
 		CoverURL:    s.coverURL(r, f),
 		Chapters:    s.feedChapters(f.ID),
+		Versions:    s.mediaVersions(f.ID),
 	}
 	data, err := feed.Build(s.store.ListByFeed(f.ID), opts)
 	if err != nil {
@@ -566,6 +567,25 @@ func (s *Server) feedChapters(feedID string) map[string][]feed.Chapter {
 		}
 		if len(chapters) > 0 {
 			out[ep.ID] = chapters
+		}
+	}
+	return out
+}
+
+// mediaVersions changes transcript and chapter URLs when their files change.
+// Apple can otherwise keep using a cached copy of an older transcript.
+func (s *Server) mediaVersions(feedID string) map[string]string {
+	out := make(map[string]string)
+	for _, ep := range s.store.ListByFeed(feedID) {
+		for _, name := range []string{ep.TranscriptFile, ep.ChaptersFile} {
+			if name == "" {
+				continue
+			}
+			info, err := os.Stat(filepath.Join(s.store.MediaDir(), name))
+			if err != nil {
+				continue
+			}
+			out[name] = strconv.FormatInt(info.ModTime().UnixNano(), 10)
 		}
 	}
 	return out
