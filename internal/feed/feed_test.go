@@ -296,6 +296,36 @@ func TestBuildAddsIntroChapterWhenSourceStartsLate(t *testing.T) {
 	}
 }
 
+func TestBuildDoesNotDuplicateExistingDescriptionChapters(t *testing.T) {
+	opts := testOption()
+	opts.Chapters = map[string][]Chapter{
+		"with-chapters": {
+			{StartTime: 0, Title: "Intro"},
+			{StartTime: 60, Title: "Main topic"},
+			{StartTime: 120, Title: "Wrap up"},
+		},
+	}
+	eps := []store.Episode{
+		{
+			ID:          "with-chapters",
+			SourceURL:   "https://www.youtube.com/watch?v=abc",
+			Title:       "With chapters",
+			Description: "Timestamps\n\n0:00 - Intro\n1:00 - Main topic\n2:00 - Wrap up",
+			Published:   time.Now(),
+			Status:      store.StatusReady,
+			MediaFile:   "with-chapters.mp3",
+			SizeBytes:   10,
+		},
+	}
+	data, err := Build(eps, opts)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if strings.Contains(string(data), "Chapters:\n00:00:00 Intro") {
+		t.Fatalf("show notes duplicated the existing chapter list:\n%s", data)
+	}
+}
+
 func TestBuildEmptyFeed(t *testing.T) {
 	data, err := Build(nil, testOption())
 	if err != nil {

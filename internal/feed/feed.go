@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -273,7 +274,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 // Podcasts reads chapters from show notes as well as from podcast:chapters,
 // which matters for feeds it does not ingest into its catalog.
 func appendChapters(description string, chapters []Chapter) string {
-	if strings.Contains(description, "\nChapters:\n") {
+	if strings.Contains(description, "\nChapters:\n") || descriptionHasChapters(description) {
 		return description
 	}
 
@@ -312,6 +313,12 @@ func appendChapters(description string, chapters []Chapter) string {
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+var showNotesChapterPattern = regexp.MustCompile(`(?m)^\s*(?:\(\s*|\[\s*)?(?:\d{1,2}:)?\d{1,2}:\d{2}(?:\s*\)|\s*\])?\s*(?:[-–—:|]\s*|\s+)\S`)
+
+func descriptionHasChapters(description string) bool {
+	return len(showNotesChapterPattern.FindAllString(description, 3)) >= 2
 }
 
 func formatChapterTime(seconds float64) string {
