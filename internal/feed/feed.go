@@ -31,6 +31,14 @@ type Options struct {
 	FeedURL     string
 	Token       string
 	CoverURL    string
+	Chapters    map[string][]Chapter
+}
+
+// Chapter mirrors the Podcasting 2.0 chapters file for the parts the feed
+// duplicates into show notes, where Apple Podcasts also looks for chapters.
+type Chapter struct {
+	StartTime float64
+	Title     string
 }
 
 type rssDocument struct {
@@ -114,6 +122,7 @@ type podcastTranscript struct {
 	URL      string `xml:"url,attr"`
 	Type     string `xml:"type,attr"`
 	Language string `xml:"language,attr,omitempty"`
+	Rel      string `xml:"rel,attr,omitempty"`
 }
 
 type podcastChapters struct {
@@ -196,6 +205,9 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		if description == "" {
 			description = genericDescription
 		}
+		if chapters := opts.Chapters[ep.ID]; len(chapters) > 0 {
+			description = appendChapters(description, chapters)
+		}
 		link := ep.SourceURL
 		if link == "" {
 			link = siteURL + "/"
@@ -237,6 +249,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 				URL:      mediaURL(siteURL, opts.Token, ep.TranscriptFile),
 				Type:     "text/vtt",
 				Language: ep.TranscriptLanguage,
+				Rel:      "captions",
 			}
 		}
 		if ep.ChaptersFile != "" {
@@ -253,6 +266,56 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("encode feed: %w", err)
 	}
 	return append([]byte(xml.Header), append(data, '\n')...), nil
+}
+
+// appendChapters also puts the chapter list in the episode show notes. Apple
+// Podcasts reads chapters from show notes as well as from podcast:chapters,
+// which matters for feeds it does not ingest into its catalog.
+func appendChapters(description string, chapters []Chapter) string {
+	if strings.Contains(description, "\nChapters:\n") {
+		return description
+	}
+
+	entries := make([]Chapter, 0, len(chapters))
+	for _, c := range chapters {
+		title := clean(c.Title)
+		if title == "" || c.StartTime < 0 {
+			continue
+		}
+		entries = append(entries, Chapter{StartTime: c.StartTime, Title: title})
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		return entries[i].StartTime < entries[j].StartTime
+	})
+	deduped := entries[:0]
+	for _, c := range entries {
+		if len(deduped) > 0 && deduped[len(deduped)-1].StartTime == c.StartTime {
+			continue
+		}
+		deduped = append(deduped, c)
+	}
+	if len(deduped) == 0 {
+		return description
+	}
+	if deduped[0].StartTime > 0 {
+		deduped = append([]Chapter{{StartTime: 0, Title: "Intro"}}, deduped...)
+	}
+
+	var b strings.Builder
+	b.WriteString(description)
+	b.WriteString("\n\nChapters:\n")
+	for _, c := range deduped {
+		b.WriteString(formatChapterTime(c.StartTime))
+		b.WriteString(" ")
+		b.WriteString(c.Title)
+		b.WriteString("\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func formatChapterTime(seconds float64) string {
+	total := int(seconds + 0.5)
+	return fmt.Sprintf("%02d:%02d:%02d", total/3600, total%3600/60, total%60)
 }
 
 func mediaURL(siteURL, token, name string) string {

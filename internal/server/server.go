@@ -522,6 +522,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		FeedURL:     s.feedURL(r, f),
 		Token:       f.Token,
 		CoverURL:    s.coverURL(r, f),
+		Chapters:    s.feedChapters(f.ID),
 	}
 	data, err := feed.Build(s.store.ListByFeed(f.ID), opts)
 	if err != nil {
@@ -531,6 +532,43 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(data)
+}
+
+// feedChapters reads chapter files so the feed can also list them in show
+// notes. Apple Podcasts reads that copy even for private feeds.
+func (s *Server) feedChapters(feedID string) map[string][]feed.Chapter {
+	out := make(map[string][]feed.Chapter)
+	for _, ep := range s.store.ListByFeed(feedID) {
+		if ep.ChaptersFile == "" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(s.store.MediaDir(), ep.ChaptersFile))
+		if err != nil {
+			s.logger.Warn("read chapters for feed", "id", ep.ID, "error", err)
+			continue
+		}
+		var doc struct {
+			Chapters []struct {
+				StartTime float64 `json:"startTime"`
+				Title     string  `json:"title"`
+			} `json:"chapters"`
+		}
+		if err := json.Unmarshal(data, &doc); err != nil {
+			s.logger.Warn("parse chapters for feed", "id", ep.ID, "error", err)
+			continue
+		}
+		chapters := make([]feed.Chapter, 0, len(doc.Chapters))
+		for _, c := range doc.Chapters {
+			if c.Title == "" || c.StartTime < 0 {
+				continue
+			}
+			chapters = append(chapters, feed.Chapter{StartTime: c.StartTime, Title: c.Title})
+		}
+		if len(chapters) > 0 {
+			out[ep.ID] = chapters
+		}
+	}
+	return out
 }
 
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
@@ -579,6 +617,9 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
+	// Podcasting 2.0 players may fetch transcripts and chapters from a web
+	// context, so keep media CORS-open like the feed's public assets.
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	http.ServeFile(w, r, filepath.Join(s.store.MediaDir(), name))
 }
 

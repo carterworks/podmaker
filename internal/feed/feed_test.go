@@ -37,6 +37,7 @@ type parsedFeed struct {
 				URL      string `xml:"url,attr"`
 				Type     string `xml:"type,attr"`
 				Language string `xml:"language,attr"`
+				Rel      string `xml:"rel,attr"`
 			} `xml:"https://podcastindex.org/namespace/1.0 transcript"`
 			Chapters struct {
 				URL  string `xml:"url,attr"`
@@ -187,7 +188,7 @@ func TestBuildAdvertisesTranscriptsAndChapters(t *testing.T) {
 	if withExtras.Transcript.URL != "https://pod.example.com/media/secret/with-extras.vtt" {
 		t.Fatalf("unexpected transcript URL: %q", withExtras.Transcript.URL)
 	}
-	if withExtras.Transcript.Type != "text/vtt" || withExtras.Transcript.Language != "en" {
+	if withExtras.Transcript.Type != "text/vtt" || withExtras.Transcript.Language != "en" || withExtras.Transcript.Rel != "captions" {
 		t.Fatalf("unexpected transcript attrs: %+v", withExtras.Transcript)
 	}
 	if withExtras.Chapters.URL != "https://pod.example.com/media/secret/with-extras.json" {
@@ -199,6 +200,64 @@ func TestBuildAdvertisesTranscriptsAndChapters(t *testing.T) {
 	plain := f.Channel.Items[1]
 	if plain.Transcript.URL != "" || plain.Chapters.URL != "" {
 		t.Fatalf("plain episode has extra tags: %+v", plain)
+	}
+}
+
+func TestBuildWritesChaptersIntoShowNotes(t *testing.T) {
+	opts := testOption()
+	opts.Chapters = map[string][]Chapter{
+		"with-chapters": {
+			{StartTime: 0, Title: "Intro"},
+			{StartTime: 61, Title: "The problem"},
+			{StartTime: 3661, Title: "Wrap up"},
+		},
+	}
+	eps := []store.Episode{
+		{
+			ID:        "with-chapters",
+			SourceURL: "https://www.youtube.com/watch?v=abc",
+			Title:     "With chapters",
+			Published: time.Now(),
+			Status:    store.StatusReady,
+			MediaFile: "with-chapters.mp3",
+			SizeBytes: 10,
+		},
+	}
+	data, err := Build(eps, opts)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	want := "Chapters:\n00:00:00 Intro\n00:01:01 The problem\n01:01:01 Wrap up"
+	if !strings.Contains(string(data), want) {
+		t.Fatalf("show notes missing chapters %q:\n%s", want, data)
+	}
+}
+
+func TestBuildAddsIntroChapterWhenSourceStartsLate(t *testing.T) {
+	opts := testOption()
+	opts.Chapters = map[string][]Chapter{
+		"late": {
+			{StartTime: 30, Title: "First topic"},
+			{StartTime: 90, Title: "Second topic"},
+		},
+	}
+	eps := []store.Episode{
+		{
+			ID:        "late",
+			SourceURL: "https://www.youtube.com/watch?v=abc",
+			Title:     "Late chapters",
+			Published: time.Now(),
+			Status:    store.StatusReady,
+			MediaFile: "late.mp3",
+			SizeBytes: 10,
+		},
+	}
+	data, err := Build(eps, opts)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if !strings.Contains(string(data), "Chapters:\n00:00:00 Intro\n00:00:30 First topic") {
+		t.Fatalf("show notes missing intro chapter:\n%s", data)
 	}
 }
 

@@ -198,6 +198,108 @@ func TestProcessFetchesTranscriptAndChapters(t *testing.T) {
 	}
 }
 
+func TestNormalizeYouTubeRollingVTT(t *testing.T) {
+	raw := `WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.000 --> 00:00:01.510 align:start position:0%
+ 
+We've<00:00:00.240><c> spent</c><00:00:00.400><c> a</c><00:00:00.560><c> ton</c><00:00:00.719><c> of</c><00:00:00.800><c> time</c><00:00:01.040><c> recently</c>
+
+00:00:01.510 --> 00:00:01.520 align:start position:0%
+We've spent a ton of time recently
+ 
+
+00:00:01.520 --> 00:00:02.790 align:start position:0%
+We've spent a ton of time recently
+talking<00:00:01.760><c> about</c><00:00:01.920><c> how</c><00:00:02.159><c> to</c><00:00:02.320><c> build</c><00:00:02.560><c> as</c>
+
+00:00:02.790 --> 00:00:02.800 align:start position:0%
+talking about how to build as
+ 
+
+00:00:02.800 --> 00:00:04.630 align:start position:0%
+talking about how to build as
+effectively<00:00:03.120><c> with</c><00:00:03.360><c> agents</c><00:00:03.760><c> as</c><00:00:03.919><c> possible.</c><00:00:04.480><c> But</c>
+
+00:00:04.630 --> 00:00:04.640 align:start position:0%
+effectively with agents as possible. But
+ 
+
+00:00:04.640 --> 00:00:06.000 align:start position:0%
+effectively with agents as possible. But
+I<00:00:04.799><c> don't</c><00:00:05.120><c> think</c><00:00:05.359><c> we've</c><00:00:05.520><c> talked</c><00:00:05.759><c> enough</c>
+`
+	got, err := normalizeSubtitle([]byte(raw), ".vtt")
+	if err != nil {
+		t.Fatalf("normalizeSubtitle: %v", err)
+	}
+	out := string(got)
+	if !strings.HasPrefix(out, "WEBVTT\n\n") {
+		t.Fatalf("missing WebVTT header:\n%s", out)
+	}
+	for _, unwanted := range []string{"Kind:", "Language:", "<c>", "<00:", "align:start", "position:0%"} {
+		if strings.Contains(out, unwanted) {
+			t.Fatalf("output still contains %q:\n%s", unwanted, out)
+		}
+	}
+	for _, want := range []string{
+		"00:00:00.000 --> 00:00:01.510\nWe've spent a ton of time recently",
+		"00:00:01.520 --> 00:00:02.790\ntalking about how to build as",
+		"00:00:02.800 --> 00:00:04.630\neffectively with agents as possible. But",
+		"00:00:04.640 --> 00:00:06.000\nI don't think we've talked enough",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "talking about how to build as") != 1 {
+		t.Fatalf("rolling caption was not deduplicated:\n%s", out)
+	}
+}
+
+func TestNormalizeSubtitleRejectsEmptyTranscript(t *testing.T) {
+	if _, err := normalizeSubtitle([]byte("WEBVTT\n\n"), ".vtt"); err == nil {
+		t.Fatal("expected an error for a transcript without cues")
+	}
+}
+
+func TestNormalizeStoredTranscripts(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "episode1"
+	if err := st.Add(store.Episode{
+		ID:             id,
+		Status:         store.StatusReady,
+		MediaFile:      id + ".mp3",
+		TranscriptFile: id + ".vtt",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(st.MediaDir(), id+".vtt")
+	raw := "WEBVTT\nKind: captions\nLanguage: en\n\n00:00:00.000 --> 00:00:01.000 align:start position:0%\nHello<00:00:00.500><c> there</c>\n"
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if _, err := NormalizeStoredTranscripts(st, logger); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "Kind:") || strings.Contains(string(data), "<c>") {
+		t.Fatalf("stored transcript was not normalized:\n%s", data)
+	}
+	if !strings.Contains(string(data), "00:00:00.000 --> 00:00:01.000\nHello there") {
+		t.Fatalf("unexpected normalized transcript:\n%s", data)
+	}
+}
+
 func TestProcessNormalizesSRTAndUsesAutomaticCaptions(t *testing.T) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -351,6 +453,23 @@ func TestProcessRemovesStaleExtrasWhenRetryHasNone(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("stale file %s survived: %v", path, err)
 		}
+	}
+}
+
+func TestNormalizeChaptersStartsWithIntro(t *testing.T) {
+	got := normalizeChapters([]chapter{
+		{StartTime: 30, Title: "Start"},
+		{StartTime: 90, Title: "Middle"},
+		{StartTime: 150, Title: "End"},
+	})
+	if len(got) != 4 {
+		t.Fatalf("chapters = %+v", got)
+	}
+	if got[0].StartTime != 0 || got[0].Title != "Intro" {
+		t.Fatalf("first chapter = %+v, want Intro at 0", got[0])
+	}
+	if got[1].StartTime != 30 || got[1].Title != "Start" {
+		t.Fatalf("second chapter = %+v", got[1])
 	}
 }
 

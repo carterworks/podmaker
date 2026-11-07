@@ -3,6 +3,7 @@
 package download
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -454,6 +455,18 @@ func findSubtitleFile(dir, id string) string {
 	return ""
 }
 
+var errNoTranscriptCues = errors.New("subtitle has no cues")
+
+type subtitleCue struct {
+	start time.Duration
+	end   time.Duration
+	lines []string
+}
+
+// normalizeSubtitle rewrites YouTube's rolling caption VTT into the simple
+// one-line-per-cue WebVTT that Apple Podcasts ingests. YouTube repeats each
+// line in the following cue and puts word timing tags inside the text; left
+// alone, Apple either rejects the file or renders duplicated words.
 func normalizeSubtitle(data []byte, ext string) ([]byte, error) {
 	text := strings.TrimPrefix(string(data), "\ufeff")
 	text = strings.ReplaceAll(text, "\r\n", "\n")
@@ -461,16 +474,173 @@ func normalizeSubtitle(data []byte, ext string) ([]byte, error) {
 	text = strings.ToValidUTF8(text, "")
 
 	if ext == ".srt" {
-		return srtToVTT(text), nil
+		text = string(srtToVTT(text))
 	}
-	text = strings.TrimLeft(text, "\n")
-	if !strings.HasPrefix(strings.ToUpper(text), "WEBVTT") {
-		text = "WEBVTT\n\n" + text
+
+	cues := parseSubtitleCues(text)
+	if len(cues) == 0 {
+		return nil, errNoTranscriptCues
 	}
-	if !strings.HasSuffix(text, "\n") {
-		text += "\n"
+
+	out := make([]subtitleCue, 0, len(cues))
+	lastLine := ""
+	for _, cue := range cues {
+		var lines []string
+		for _, line := range cue.lines {
+			if line == "" || line == lastLine {
+				continue
+			}
+			lines = append(lines, line)
+			lastLine = line
+		}
+		if len(lines) == 0 {
+			continue
+		}
+		if cue.end <= cue.start {
+			cue.end = cue.start + time.Second
+		}
+		out = append(out, subtitleCue{start: cue.start, end: cue.end, lines: lines})
 	}
-	return []byte(text), nil
+	if len(out) == 0 {
+		return nil, errNoTranscriptCues
+	}
+
+	var b strings.Builder
+	b.WriteString("WEBVTT\n\n")
+	for _, cue := range out {
+		b.WriteString(formatTimestamp(cue.start))
+		b.WriteString(" --> ")
+		b.WriteString(formatTimestamp(cue.end))
+		b.WriteString("\n")
+		b.WriteString(strings.Join(cue.lines, "\n"))
+		b.WriteString("\n\n")
+	}
+	return []byte(b.String()), nil
+}
+
+func parseSubtitleCues(text string) []subtitleCue {
+	var cues []subtitleCue
+	var current *subtitleCue
+	flush := func() {
+		if current != nil && len(current.lines) > 0 {
+			cues = append(cues, *current)
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "-->") {
+			start, end, ok := parseTiming(line)
+			flush()
+			current = nil
+			if ok {
+				current = &subtitleCue{start: start, end: end}
+			}
+			continue
+		}
+		if current == nil {
+			continue
+		}
+		if line = cleanCueLine(line); line != "" {
+			current.lines = append(current.lines, line)
+		}
+	}
+	flush()
+	return cues
+}
+
+func parseTiming(line string) (time.Duration, time.Duration, bool) {
+	fields := strings.Fields(line)
+	if len(fields) < 3 || fields[1] != "-->" {
+		return 0, 0, false
+	}
+	start, ok := parseTimestamp(fields[0])
+	if !ok {
+		return 0, 0, false
+	}
+	end, ok := parseTimestamp(fields[2])
+	if !ok {
+		return 0, 0, false
+	}
+	return start, end, true
+}
+
+func parseTimestamp(value string) (time.Duration, bool) {
+	parts := strings.Split(value, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0, false
+	}
+	var hours, minutes int
+	var err error
+	if len(parts) == 3 {
+		hours, err = strconv.Atoi(parts[0])
+		if err != nil || hours < 0 {
+			return 0, false
+		}
+		parts = parts[1:]
+	}
+	minutes, err = strconv.Atoi(parts[0])
+	if err != nil || minutes < 0 || minutes > 59 {
+		return 0, false
+	}
+	seconds, err := strconv.ParseFloat(parts[1], 64)
+	if err != nil || seconds < 0 || seconds >= 60 {
+		return 0, false
+	}
+	return time.Duration(hours)*time.Hour +
+		time.Duration(minutes)*time.Minute +
+		time.Duration(seconds*float64(time.Second)), true
+}
+
+func cleanCueLine(line string) string {
+	line = inlineCueTagPattern.ReplaceAllString(line, "")
+	line = strings.TrimSpace(line)
+	if strings.Contains(line, "-->") {
+		return ""
+	}
+	return line
+}
+
+var inlineCueTagPattern = regexp.MustCompile(`<[^>]*>`)
+
+func formatTimestamp(d time.Duration) string {
+	total := int64(d / time.Millisecond)
+	hours := total / (60 * 60 * 1000)
+	total %= 60 * 60 * 1000
+	minutes := total / (60 * 1000)
+	total %= 60 * 1000
+	seconds := total / 1000
+	millis := total % 1000
+	return fmt.Sprintf("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis)
+}
+
+// NormalizeStoredTranscripts upgrades transcripts written by older versions.
+// It is idempotent so it is safe to run on every start.
+func NormalizeStoredTranscripts(st *store.Store, logger *slog.Logger) (int, error) {
+	normalized := 0
+	for _, ep := range st.List() {
+		if ep.TranscriptFile == "" {
+			continue
+		}
+		path := filepath.Join(st.MediaDir(), ep.TranscriptFile)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			logger.Warn("read stored transcript", "id", ep.ID, "error", err)
+			continue
+		}
+		clean, err := normalizeSubtitle(data, strings.ToLower(filepath.Ext(ep.TranscriptFile)))
+		if err != nil {
+			logger.Warn("normalize stored transcript", "id", ep.ID, "error", err)
+			continue
+		}
+		if bytes.Equal(data, clean) {
+			continue
+		}
+		if err := os.WriteFile(path, clean, 0o644); err != nil {
+			logger.Warn("write stored transcript", "id", ep.ID, "error", err)
+			continue
+		}
+		normalized++
+	}
+	return normalized, nil
 }
 
 func srtToVTT(srt string) []byte {
@@ -563,6 +733,9 @@ func normalizeChapters(chapters []chapter) []chapter {
 			continue
 		}
 		out = append(out, c)
+	}
+	if len(out) > 0 && out[0].StartTime > 0 {
+		out = append([]chapter{{StartTime: 0, Title: "Intro"}}, out...)
 	}
 	return out
 }

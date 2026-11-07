@@ -148,10 +148,12 @@ ready; tap **Add episode**.
   audio and converts it to MP3 (VBR quality 5) with embedded title, artist, and
   cover art. Jobs run one at a time so encoding does not hog the machine.
 - After the audio download, a second yt-dlp pass fetches manual captions first,
-  then auto-generated captions, preferring English. Subtitles are normalized to
-  WebVTT. Chapters come from yt-dlp metadata when available; otherwise PodMaker
-  reads timestamped chapter lines from the video description. Missing captions
-  or chapters never fail the episode.
+  then auto-generated captions, preferring English. YouTube's rolling caption
+  VTT is rewritten into clean WebVTT (one line per cue, no word-timing tags or
+  positioning metadata) so Apple Podcasts can ingest it. Chapters come from
+  yt-dlp metadata when available; otherwise PodMaker reads timestamped chapter
+  lines from the video description. A late first chapter gets an `Intro` entry
+  at `00:00:00`. Missing captions or chapters never fail the episode.
 - Each RSS feed is generated on demand from that feed's finished episodes,
   newest first. Audio is served with range support, so seeking and streaming
   work normally. Transcripts and chapter files reuse the same token-scoped
@@ -163,22 +165,27 @@ ready; tap **Add episode**.
 New downloads only. Existing episodes are not backfilled.
 
 PodMaker advertises transcripts with `<podcast:transcript>` (`text/vtt`, with a
-language attribute) and chapters with `<podcast:chapters>`
-(`application/json+chapters`, format version 1.2.0). Apple Podcasts has supported
-Podcasting 2.0 JSON chapter files since iOS/iPadOS 26.2, so PodMaker publishes
-RSS chapters instead of rewriting each MP3 with ID3 `CHAP`/`CTOC` frames. Older
-Apple Podcasts versions may not show those chapters, and other apps may show
-only titles or ignore the files entirely.
+language attribute and `rel="captions"`) and chapters with `<podcast:chapters>`
+(`application/json+chapters`, format version 1.2.0). Chapter titles and
+timestamps are also copied into the episode show notes, because Apple Podcasts
+reads description-based chapters as well as the RSS file. Apple Podcasts has
+supported Podcasting 2.0 JSON chapter files since iOS/iPadOS 26.2; older Apple
+Podcasts versions may not show them, and other apps may show only titles or
+ignore the files entirely.
 
-Apple's catalog ingestion only covers shows distributed through Apple
-Podcasts, so a private feed added by URL may not show transcripts or chapters in
-Apple Podcasts even though the tags are valid. Podcasting 2.0 clients can still
-use the linked files.
+Apple does not automatically generate transcripts or chapters for private feeds
+added by URL; only catalog-distributed episodes get that treatment. Provided
+transcript and chapter files can still be used by Apple Podcasts, but the
+private-feed limitation is outside PodMaker's control. Podcasting 2.0 clients
+can always use the linked files.
 
 If a video has no captions, no transcript tag is added. If it has no yt-dlp
 chapters and no recognizable timestamp list in the description, no chapters
 file is added. Either way, the audio episode still succeeds. Deleting an episode
 removes its transcript and chapter files along with its audio and artwork.
+
+Transcripts written by older versions are rewritten into the clean WebVTT
+format on startup, so existing episodes do not need to be re-downloaded.
 
 Data layout:
 

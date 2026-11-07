@@ -48,6 +48,12 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("ensure default feed: %w", err)
 	}
+	if normalized, err := download.NormalizeStoredTranscripts(st, logger); err != nil {
+		logger.Warn("normalize stored transcripts", "error", err)
+	} else if normalized > 0 {
+		logger.Info("normalized stored transcripts", "count", normalized)
+	}
+
 	worker := download.New(st, cfg.YTDLP, logger)
 	if path, err := exec.LookPath(cfg.YTDLP); err != nil {
 		logger.Warn("yt-dlp not found; episode downloads will fail", "path", cfg.YTDLP)

@@ -570,6 +570,9 @@ func TestTranscriptAndChapters(t *testing.T) {
 			if got := rr.Header().Get("Content-Type"); !strings.HasPrefix(got, tt.contentType) {
 				t.Fatalf("content type = %q, want %q", got, tt.contentType)
 			}
+			if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+				t.Fatalf("CORS header = %q, want *", got)
+			}
 
 			head := serve(t, s, "HEAD", "/media/"+testToken+"/"+tt.file, nil)
 			if head.Code != http.StatusOK || head.Header().Get("Content-Length") != strconv.Itoa(len(tt.body)) {
@@ -613,12 +616,13 @@ func TestTranscriptAndChaptersCannotCrossFeedTokens(t *testing.T) {
 func TestFeedAdvertisesTranscriptAndChapters(t *testing.T) {
 	s, st, feed := newTestServer(t)
 	addReadyEpisode(t, st, feed.ID, "abc")
-	addEpisodeExtras(t, st, "abc", "WEBVTT\n", `{"version":"1.2.0","chapters":[]}`)
+	addEpisodeExtras(t, st, "abc", "WEBVTT\n", `{"version":"1.2.0","chapters":[{"startTime":0,"title":"Intro"},{"startTime":60,"title":"Main topic"},{"startTime":120,"title":"Wrap up"}]}`)
 
 	body := serve(t, s, "GET", "/feed/"+testToken+".xml", nil).Body.String()
 	for _, want := range []string{
-		`<podcast:transcript url="https://pod.example.com/media/` + testToken + `/abc.vtt" type="text/vtt" language="en">`,
+		`<podcast:transcript url="https://pod.example.com/media/` + testToken + `/abc.vtt" type="text/vtt" language="en" rel="captions">`,
 		`<podcast:chapters url="https://pod.example.com/media/` + testToken + `/abc.json" type="application/json+chapters">`,
+		"Chapters:\n00:00:00 Intro\n00:01:00 Main topic\n00:02:00 Wrap up",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("feed missing %q:\n%s", want, body)
