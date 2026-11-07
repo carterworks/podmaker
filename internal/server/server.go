@@ -47,6 +47,9 @@ type Config struct {
 	Language      string
 	Category      string
 	PublicBaseURL string
+	Version       string
+	Commit        string
+	BuildDate     string
 }
 
 type Server struct {
@@ -89,6 +92,17 @@ type stateResponse struct {
 	Episodes []episodeView `json:"episodes"`
 }
 
+type healthResponse struct {
+	Status        string `json:"status"`
+	Version       string `json:"version"`
+	Commit        string `json:"commit,omitempty"`
+	BuildDate     string `json:"buildDate,omitempty"`
+	Feeds         int    `json:"feeds"`
+	Episodes      int    `json:"episodes"`
+	ReadyEpisodes int    `json:"readyEpisodes"`
+	LatestEpisode string `json:"latestEpisode,omitempty"`
+}
+
 type artworkUpload struct {
 	data []byte
 	ext  string
@@ -102,6 +116,9 @@ type feedForm struct {
 }
 
 func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logger) (*Server, error) {
+	if cfg.Version == "" {
+		cfg.Version = "dev"
+	}
 	sub, err := fs.Sub(webAssets, "web")
 	if err != nil {
 		return nil, fmt.Errorf("load web assets: %w", err)
@@ -126,6 +143,7 @@ func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logg
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintln(w, "ok")
 	})
+	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/state", s.handleState)
 	s.mux.HandleFunc("POST /api/feeds", s.handleCreateFeed)
 	s.mux.HandleFunc("PUT /api/feeds/{id}", s.handleUpdateFeed)
@@ -195,6 +213,35 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		Feeds:    feedViews,
 		Episodes: episodeViews,
 	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	episodes := s.store.List()
+	ready := 0
+	var latest time.Time
+	for _, ep := range episodes {
+		if ep.Status != store.StatusReady {
+			continue
+		}
+		ready++
+		if ep.Published.After(latest) {
+			latest = ep.Published
+		}
+	}
+
+	health := healthResponse{
+		Status:        "ok",
+		Version:       s.cfg.Version,
+		Commit:        s.cfg.Commit,
+		BuildDate:     s.cfg.BuildDate,
+		Feeds:         len(s.store.ListFeeds()),
+		Episodes:      len(episodes),
+		ReadyEpisodes: ready,
+	}
+	if !latest.IsZero() {
+		health.LatestEpisode = latest.UTC().Format(time.RFC3339)
+	}
+	s.writeJSON(w, http.StatusOK, health)
 }
 
 func (s *Server) handleCreateFeed(w http.ResponseWriter, r *http.Request) {

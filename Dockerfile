@@ -1,11 +1,17 @@
 # syntax=docker/dockerfile:1
 
 FROM golang:1.26-alpine AS build
+ARG VERSION=dev
+ARG COMMIT=
+ARG BUILD_DATE=
 WORKDIR /src
 COPY go.mod ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/podmaker ./cmd/podmaker
+RUN BUILD_DATE="${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" && \
+    CGO_ENABLED=0 go build -trimpath \
+      -ldflags="-s -w -X github.com/carterworks/podmaker/internal/buildinfo.Version=${VERSION} -X github.com/carterworks/podmaker/internal/buildinfo.Commit=${COMMIT} -X github.com/carterworks/podmaker/internal/buildinfo.BuildDate=${BUILD_DATE}" \
+      -o /out/podmaker ./cmd/podmaker
 
 FROM alpine:3.22
 ARG TARGETARCH

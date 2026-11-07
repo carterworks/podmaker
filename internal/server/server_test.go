@@ -727,6 +727,72 @@ func TestBaseURL(t *testing.T) {
 	}
 }
 
+func TestHealth(t *testing.T) {
+	s, st, feed := newTestServer(t)
+	addReadyEpisode(t, st, feed.ID, "older")
+	if err := st.Add(store.Episode{
+		ID:        "newer",
+		FeedID:    feed.ID,
+		SourceURL: "https://example.com/newer",
+		Title:     "Newer episode",
+		Published: time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+		Status:    store.StatusReady,
+		MediaFile: "newer.mp3",
+		SizeBytes: 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Add(store.Episode{
+		ID:        "failed",
+		FeedID:    feed.ID,
+		SourceURL: "https://example.com/failed",
+		Title:     "Failed episode",
+		Published: time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC),
+		Status:    store.StatusFailed,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rr := serve(t, s, "GET", "/health", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
+	}
+	if got := rr.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+		t.Fatalf("content type = %q", got)
+	}
+	var health healthResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &health); err != nil {
+		t.Fatal(err)
+	}
+	if health.Status != "ok" || health.Version != "dev" {
+		t.Fatalf("unexpected health: %+v", health)
+	}
+	if health.Feeds != 1 || health.Episodes != 3 || health.ReadyEpisodes != 2 {
+		t.Fatalf("unexpected counts: %+v", health)
+	}
+	if health.LatestEpisode != "2026-06-01T12:00:00Z" {
+		t.Fatalf("latest episode = %q", health.LatestEpisode)
+	}
+	if rr := serve(t, s, "GET", "/healthz", nil); rr.Code != http.StatusOK || rr.Body.String() != "ok\n" {
+		t.Fatalf("healthz = %d %q", rr.Code, rr.Body.String())
+	}
+}
+
+func TestHealthWithoutEpisodes(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	rr := serve(t, s, "GET", "/health", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d", rr.Code)
+	}
+	var health healthResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &health); err != nil {
+		t.Fatal(err)
+	}
+	if health.Episodes != 0 || health.ReadyEpisodes != 0 || health.LatestEpisode != "" {
+		t.Fatalf("unexpected health: %+v", health)
+	}
+}
+
 func TestIndexAndHealth(t *testing.T) {
 	s, _, _ := newTestServer(t)
 	rr := serve(t, s, "GET", "/", nil)

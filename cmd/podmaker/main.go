@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/carterworks/podmaker/internal/buildinfo"
 	"github.com/carterworks/podmaker/internal/config"
 	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/server"
@@ -67,6 +68,9 @@ func run(logger *slog.Logger) error {
 		Language:      cfg.Language,
 		Category:      cfg.Category,
 		PublicBaseURL: cfg.PublicBaseURL,
+		Version:       buildinfo.VersionString(),
+		Commit:        buildinfo.Commit,
+		BuildDate:     buildinfo.BuildDate,
 	}, st, worker, logger)
 	if err != nil {
 		return err

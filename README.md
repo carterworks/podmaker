@@ -99,6 +99,27 @@ is pure Go.
 | `PODCAST_CATEGORY` | `Technology` | Apple Podcasts category for the initial and new feeds. |
 | `YTDLP_PATH` | `yt-dlp` | Path to the yt-dlp binary. |
 
+### Health checks
+
+`GET /healthz` is the plain liveness check used by the container. `GET /health`
+returns JSON with the build version and commit, feed and episode counts, the
+number of ready episodes, and the latest ready episode's publication date:
+
+```json
+{
+  "status": "ok",
+  "version": "8f629b6",
+  "commit": "8f629b6...",
+  "buildDate": "2026-11-07T20:28:04Z",
+  "feeds": 1,
+  "episodes": 6,
+  "readyEpisodes": 6,
+  "latestEpisode": "2026-11-07T00:59:02Z"
+}
+```
+
+The version is injected at build time from the git commit or release tag.
+
 ## Using feeds
 
 1. Pick a feed in the feed bar, or choose **New feed** and give it a title,
