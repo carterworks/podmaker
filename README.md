@@ -219,7 +219,9 @@ interface and API are unauthenticated, and each feed URL is visible in the UI.
 For an internet-facing deployment, keep the admin UI behind proxy
 authentication or a private network (Tailscale, VPN, LAN). Leave `/feed/`,
 `/media/`, and `/images/` reachable so podcast apps can fetch feeds, audio,
-transcripts, and chapters.
+transcripts, and chapters. Treat every feed URL like a password: do not submit
+it to public directories or hosted validators, because those services receive
+the token.
 
 Only single-video URLs are accepted for YouTube; playlists, channels, and URLs
 with embedded credentials are rejected. Artwork uploads are limited to JPEG/PNG
