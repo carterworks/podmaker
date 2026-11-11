@@ -107,11 +107,7 @@ func run(logger *slog.Logger) error {
 		}
 	}()
 
-	feedPath := "/feed/" + defaultFeed.Token + ".xml"
-	if cfg.PublicBaseURL != "" {
-		feedPath = cfg.PublicBaseURL + feedPath
-	}
-	logger.Info("listening", "addr", httpServer.Addr, "feed", feedPath, "default_feed", defaultFeed.Title, "data_dir", cfg.DataDir)
+	logger.Info("listening", "addr", httpServer.Addr, "default_feed", defaultFeed.Title, "data_dir", cfg.DataDir)
 
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve HTTP: %w", err)
