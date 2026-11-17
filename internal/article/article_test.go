@@ -140,3 +140,17 @@ func TestBlocksDropNoteMarkersAndPlainNotesSection(t *testing.T) {
 		t.Fatalf("blocks = %#v", got)
 	}
 }
+
+func TestBlocksCloseSpacesLeftByInlineLinks(t *testing.T) {
+	got := Blocks(`<p>An <a href="/x">XML</a> -based language from the <a href="/w">W3C</a> 's group (<a href="/y">SSML</a> ) , mostly. Temperatures of -5 stay.</p>`, "")
+	if len(got) != 1 || got[0].Text != "An XML-based language from the W3C's group (SSML), mostly. Temperatures of -5 stay." {
+		t.Fatalf("blocks = %#v", got)
+	}
+}
+
+func TestFromTextDropsHeadingThatRepeatsGivenTitle(t *testing.T) {
+	a := FromText("A note to self", "# A note to self\n\nBody text.\n\n## Next\n\nMore.")
+	if len(a.Blocks) != 3 || a.Blocks[0].Text != "Body text." {
+		t.Fatalf("blocks = %#v", a.Blocks)
+	}
+}
