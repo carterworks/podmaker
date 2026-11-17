@@ -71,7 +71,7 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	if len(cfg.Engines) == 0 {
-		logger.Info("article narration is off; set OPENROUTER_API_KEY or TTS_LOCAL_URL to turn it on")
+		logger.Info("article narration is off; set TTS_LOCAL_URL to turn it on")
 	}
 	for _, e := range cfg.Engines {
 		info := e.Info()
