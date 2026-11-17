@@ -79,7 +79,7 @@ func Load() (Config, error) {
 		PublicBaseURL: publicBase,
 		Token:         token,
 		Title:         env("PODCAST_TITLE", "PodMaker"),
-		Description:   env("PODCAST_DESCRIPTION", "A private podcast, collected from YouTube."),
+		Description:   env("PODCAST_DESCRIPTION", "A private podcast of videos and articles."),
 		Author:        env("PODCAST_AUTHOR", "PodMaker"),
 		Email:         env("PODCAST_EMAIL", ""),
 		Language:      env("PODCAST_LANGUAGE", "en-us"),

@@ -92,7 +92,7 @@ is pure Go.
 | `PUBLIC_BASE_URL` | _(derived from request)_ | Absolute URL used for feed and enclosure links, e.g. `https://pod.example.com`. |
 | `FEED_TOKEN` | generated | Token for the initial/default feed. New feeds always get generated tokens. |
 | `PODCAST_TITLE` | `PodMaker` | Title for the initial feed; editable in the UI afterward. |
-| `PODCAST_DESCRIPTION` | `A private podcast, collected from YouTube.` | Description for the initial feed; editable in the UI afterward. |
+| `PODCAST_DESCRIPTION` | `A private podcast of videos and articles.` | Description for the initial feed; editable in the UI afterward. |
 | `PODCAST_AUTHOR` | `PodMaker` | Author for the initial and new feeds. |
 | `PODCAST_EMAIL` | _(empty)_ | Owner email; omit if you do not want one published. |
 | `PODCAST_LANGUAGE` | `en-us` | RSS language code for the initial and new feeds. |
