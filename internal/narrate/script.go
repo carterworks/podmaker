@@ -86,6 +86,10 @@ func Plan(a article.Article, intro, outro string, extra map[string]string, maxCh
 	if !a.Published.IsZero() {
 		vars["date"] = a.Published.Format("January 2, 2006")
 	}
+	// Sites without bylines often report themselves as the author.
+	if strings.EqualFold(vars["author"], vars["site"]) {
+		vars["author"] = ""
+	}
 	for k, v := range extra {
 		vars[k] = v
 	}

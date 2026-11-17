@@ -187,7 +187,16 @@ func (w *walker) heading(level int, text string) {
 var (
 	paragraphBreak = regexp.MustCompile(`\n\s*\n`)
 	noteMarker     = regexp.MustCompile(`\s*\[\d{1,3}\]`)
+	// Inline links are often serialized with a space after them, which
+	// leaves "XML -based" or "W3C 's" for the voice to stumble over.
+	spaceBeforePunct  = regexp.MustCompile(`\s+([,.;:!?)\]]|['’]s\b)`)
+	spaceBeforeSuffix = regexp.MustCompile(`(\pL)\s+-(\p{Ll})`)
 )
+
+func tidy(s string) string {
+	s = spaceBeforePunct.ReplaceAllString(clean(s), "$1")
+	return spaceBeforeSuffix.ReplaceAllString(s, "$1-$2")
+}
 
 // flush ends the current run of text. Pages without <p> tags separate
 // paragraphs with blank <br> lines, so those split here too.
@@ -198,7 +207,7 @@ func (w *walker) flush(listItem bool) {
 		return
 	}
 	for _, part := range paragraphBreak.Split(raw, -1) {
-		text := clean(noteMarker.ReplaceAllString(part, ""))
+		text := tidy(noteMarker.ReplaceAllString(part, ""))
 		if text == "" {
 			continue
 		}
@@ -310,7 +319,7 @@ func FromText(title, text string) Article {
 	flush()
 
 	title = clean(title)
-	if title == "" && len(blocks) > 0 && blocks[0].Heading {
+	if len(blocks) > 0 && blocks[0].Heading && (title == "" || strings.EqualFold(title, blocks[0].Text)) {
 		title, blocks = blocks[0].Text, blocks[1:]
 	}
 	if title == "" && len(blocks) > 0 {

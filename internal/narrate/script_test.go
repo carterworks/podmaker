@@ -122,3 +122,11 @@ func TestCuesSpreadChunkTimeAcrossSentences(t *testing.T) {
 		t.Fatal("shorter sentence should get less time")
 	}
 }
+
+func TestPlanDoesNotRepeatSiteAsAuthor(t *testing.T) {
+	a := article.Article{Title: "SSML", Author: "Wikipedia", Site: "Wikipedia", Blocks: []article.Block{{Text: "Body."}}}
+	chunks := Plan(a, DefaultIntro, "", nil, 1500)
+	if chunks[0].Text != "SSML, from Wikipedia." {
+		t.Fatalf("intro = %q", chunks[0].Text)
+	}
+}
