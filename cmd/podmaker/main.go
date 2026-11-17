@@ -15,6 +15,7 @@ import (
 	"github.com/carterworks/podmaker/internal/buildinfo"
 	"github.com/carterworks/podmaker/internal/config"
 	"github.com/carterworks/podmaker/internal/download"
+	"github.com/carterworks/podmaker/internal/jobs"
 	"github.com/carterworks/podmaker/internal/server"
 	"github.com/carterworks/podmaker/internal/store"
 )
@@ -55,7 +56,9 @@ func run(logger *slog.Logger) error {
 		logger.Info("normalized stored transcripts", "count", normalized)
 	}
 
-	worker := download.New(st, cfg.YTDLP, logger)
+	worker := jobs.New(st, logger, map[store.Kind]jobs.Processor{
+		store.KindVideo: download.New(st, cfg.YTDLP, logger).Processor(),
+	})
 	if path, err := exec.LookPath(cfg.YTDLP); err != nil {
 		logger.Warn("yt-dlp not found; episode downloads will fail", "path", cfg.YTDLP)
 	} else {
@@ -78,18 +81,14 @@ func run(logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	worker.Start(ctx)
-
 	queued, err := st.RequeueInterrupted()
 	if err != nil {
 		return fmt.Errorf("requeue interrupted downloads: %w", err)
 	}
-	for _, id := range queued {
-		worker.Enqueue(id)
-	}
 	if len(queued) > 0 {
 		logger.Info("requeued unfinished episodes", "count", len(queued))
 	}
+	worker.Start(ctx)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

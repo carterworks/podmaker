@@ -25,6 +25,7 @@ import (
 
 	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/feed"
+	"github.com/carterworks/podmaker/internal/jobs"
 	"github.com/carterworks/podmaker/internal/store"
 )
 
@@ -55,7 +56,7 @@ type Config struct {
 type Server struct {
 	cfg            Config
 	store          *store.Store
-	worker         *download.Worker
+	worker         *jobs.Worker
 	logger         *slog.Logger
 	web            fs.FS
 	defaultArtwork []byte
@@ -115,7 +116,7 @@ type feedForm struct {
 	removeArtwork bool
 }
 
-func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logger) (*Server, error) {
+func New(cfg Config, st *store.Store, worker *jobs.Worker, logger *slog.Logger) (*Server, error) {
 	if cfg.Version == "" {
 		cfg.Version = "dev"
 	}
@@ -471,7 +472,7 @@ func (s *Server) handleAddEpisode(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "save episode", err)
 		return
 	}
-	s.worker.Enqueue(id)
+	s.worker.Wake()
 	s.logger.Info("episode queued", "id", id, "feed_id", feed.ID, "url", canonical)
 	s.writeJSON(w, http.StatusAccepted, s.episodeView(ep, feed.Token))
 }
@@ -541,7 +542,7 @@ func (s *Server) handleRetryEpisode(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "retry episode", err)
 		return
 	}
-	s.worker.Enqueue(id)
+	s.worker.Wake()
 	s.writeJSON(w, http.StatusAccepted, s.episodeView(ep, feed.Token))
 }
 

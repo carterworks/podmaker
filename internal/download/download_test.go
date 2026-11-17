@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/carterworks/podmaker/internal/jobs"
 	"github.com/carterworks/podmaker/internal/store"
 )
 
@@ -92,8 +93,7 @@ func TestProcessWithFakeYTDLP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := New(st, writeFakeYTDLP(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	w.Process(context.Background(), id)
+	process(t, st, writeFakeYTDLP(t), id)
 
 	ep, ok := st.Get(id)
 	if !ok {
@@ -137,8 +137,7 @@ func TestProcessMarksFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := New(st, writeFailingYTDLP(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	w.Process(context.Background(), id)
+	process(t, st, writeFailingYTDLP(t), id)
 
 	ep, _ := st.Get(id)
 	if ep.Status != store.StatusFailed {
@@ -165,8 +164,7 @@ func TestProcessFetchesTranscriptAndChapters(t *testing.T) {
 
 	metadata := `{"id":"dQw4w9WgXcQ","title":"Fake Video Title","description":"Fake description","uploader":"Fake Channel","duration":90.4,"webpage_url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","thumbnail":"https://img.example.com/thumb.jpg","subtitles":{"en":[{"ext":"vtt"}]},"automatic_captions":{"en":[{"ext":"vtt"}]},"chapters":[{"start_time":0,"end_time":60,"title":"Intro"},{"start_time":60.5,"end_time":90,"title":"Main topic"}]}`
 	ytdlp, argsPath := writeFakeYTDLPWith(t, metadata, ".en.vtt", "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello there\n")
-	w := New(st, ytdlp, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	w.Process(context.Background(), id)
+	process(t, st, ytdlp, id)
 
 	ep, _ := st.Get(id)
 	if ep.Status != store.StatusReady {
@@ -317,8 +315,7 @@ func TestProcessNormalizesSRTAndUsesAutomaticCaptions(t *testing.T) {
 	metadata := `{"id":"dQw4w9WgXcQ","title":"Fake Video Title","description":"No chapters here","uploader":"Fake Channel","duration":90.4,"subtitles":{},"automatic_captions":{"en-US":[{"ext":"srt"}]}}`
 	srt := "1\n00:00:00,000 --> 00:00:02,500\nHello\n\n2\n00:00:02,500 --> 00:00:04,000\nWorld\n"
 	ytdlp, argsPath := writeFakeYTDLPWith(t, metadata, ".en-US.srt", srt)
-	w := New(st, ytdlp, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	w.Process(context.Background(), id)
+	process(t, st, ytdlp, id)
 
 	ep, _ := st.Get(id)
 	if ep.Status != store.StatusReady {
@@ -369,8 +366,7 @@ Not a chapter: 01:00 mention mid-sentence.
 `
 	metadata := `{"id":"dQw4w9WgXcQ","title":"Fake Video Title","description":` + jsonString(description) + `,"uploader":"Fake Channel","duration":5400}`
 	ytdlp, _ := writeFakeYTDLPWith(t, metadata, "", "")
-	w := New(st, ytdlp, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	w.Process(context.Background(), id)
+	process(t, st, ytdlp, id)
 
 	ep, _ := st.Get(id)
 	if ep.Status != store.StatusReady {
@@ -407,8 +403,7 @@ func TestProcessWithoutCaptionsOrChaptersStillSucceeds(t *testing.T) {
 
 	metadata := `{"id":"dQw4w9WgXcQ","title":"No extras","description":"Just a description","uploader":"Fake Channel","duration":90,"subtitles":{},"automatic_captions":{}}`
 	ytdlp, _ := writeFakeYTDLPWith(t, metadata, "", "")
-	w := New(st, ytdlp, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	w.Process(context.Background(), id)
+	process(t, st, ytdlp, id)
 
 	ep, _ := st.Get(id)
 	if ep.Status != store.StatusReady {
@@ -442,8 +437,7 @@ func TestProcessRemovesStaleExtrasWhenRetryHasNone(t *testing.T) {
 
 	metadata := `{"id":"dQw4w9WgXcQ","title":"No extras","description":"Just a description","uploader":"Fake Channel","duration":90}`
 	ytdlp, _ := writeFakeYTDLPWith(t, metadata, "", "")
-	w := New(st, ytdlp, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	w.Process(context.Background(), id)
+	process(t, st, ytdlp, id)
 
 	ep, _ := st.Get(id)
 	if ep.Status != store.StatusReady {
@@ -628,4 +622,12 @@ func writeFailingYTDLP(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func process(t *testing.T, st *store.Store, ytdlp, id string) {
+	t.Helper()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	jobs.New(st, logger, map[store.Kind]jobs.Processor{
+		store.KindVideo: New(st, ytdlp, logger).Processor(),
+	}).Process(context.Background(), id)
 }
