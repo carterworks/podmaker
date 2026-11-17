@@ -187,3 +187,11 @@ func TestLocalModelsAcceptVoiceObjects(t *testing.T) {
 		t.Fatalf("voices = %q", got)
 	}
 }
+
+func TestErrorMessagesAreCapped(t *testing.T) {
+	long := `{"detail":{"error":"validation_error","message":"Voice 'nope' not found. Available voices: ` + strings.Repeat("af_voice, ", 60) + `"}}`
+	msg := errorMessage(strings.NewReader(long))
+	if !strings.HasPrefix(msg, "Voice 'nope' not found.") || len([]rune(msg)) > 301 {
+		t.Fatalf("message (%d runes) = %.80q", len([]rune(msg)), msg)
+	}
+}

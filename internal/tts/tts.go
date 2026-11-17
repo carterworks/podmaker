@@ -312,20 +312,26 @@ func errorMessage(body io.Reader) string {
 			var text string
 			switch {
 			case json.Unmarshal(raw, &nested) == nil && nested.Message != "":
-				return nested.Message
+				return shorten(nested.Message)
 			case json.Unmarshal(raw, &text) == nil && text != "":
-				return text
+				return shorten(text)
 			}
 		}
 	}
-	msg := strings.TrimSpace(string(data))
-	if len(msg) > 300 {
-		msg = msg[:300] + "…"
+	if msg := shorten(string(data)); msg != "" {
+		return msg
 	}
-	if msg == "" {
-		return "no details"
+	return "no details"
+}
+
+// shorten keeps engine errors readable; Kokoro lists every voice it has
+// when one is missing.
+func shorten(msg string) string {
+	runes := []rune(strings.TrimSpace(msg))
+	if len(runes) > 300 {
+		return string(runes[:300]) + "…"
 	}
-	return msg
+	return string(runes)
 }
 
 // Duration is the playing time of PCM produced by an engine.
