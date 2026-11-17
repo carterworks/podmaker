@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/carterworks/podmaker/internal/tts"
 )
 
 func clearEnv(t *testing.T) {
@@ -122,7 +124,7 @@ func TestSpeechEngines(t *testing.T) {
 	if len(cfg.Engines) != 2 {
 		t.Fatalf("engines = %+v", cfg.Engines)
 	}
-	local, hosted := cfg.Engines[0], cfg.Engines[1]
+	local, hosted := cfg.Engines[0].(tts.OpenAI), cfg.Engines[1].(tts.OpenAI)
 	if local.ID != "local" || local.BaseURL != "http://kokoro:8880/v1" || local.DefaultModel != "kokoro" {
 		t.Fatalf("local engine first = %+v", local)
 	}

@@ -154,7 +154,7 @@ func New(cfg Config, st *store.Store, worker *jobs.Worker, logger *slog.Logger) 
 		engines:        make(map[string]tts.Engine, len(cfg.Engines)),
 	}
 	for _, e := range cfg.Engines {
-		s.engines[e.ID] = e
+		s.engines[e.Info().ID] = e
 	}
 
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
@@ -837,7 +837,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+			"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }

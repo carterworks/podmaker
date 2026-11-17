@@ -74,7 +74,8 @@ func run(logger *slog.Logger) error {
 		logger.Info("article narration is off; set OPENROUTER_API_KEY or TTS_LOCAL_URL to turn it on")
 	}
 	for _, e := range cfg.Engines {
-		logger.Info("speech engine", "id", e.ID, "url", e.BaseURL, "model", e.DefaultModel)
+		info := e.Info()
+		logger.Info("speech engine", "id", info.ID, "model", info.DefaultModel, "voice", info.DefaultVoice)
 	}
 
 	srv, err := server.New(server.Config{
