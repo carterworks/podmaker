@@ -190,7 +190,8 @@ func canonicalArticleURL(raw string) (string, error) {
 func (s *Server) engineViews() []engineView {
 	views := make([]engineView, 0, len(s.cfg.Engines))
 	for _, e := range s.cfg.Engines {
-		views = append(views, engineView{ID: e.ID, Name: e.Name, DefaultModel: e.DefaultModel, DefaultVoice: e.DefaultVoice, Concurrency: e.Concurrency})
+		info := e.Info()
+		views = append(views, engineView{ID: info.ID, Name: info.Name, DefaultModel: info.DefaultModel, DefaultVoice: info.DefaultVoice, Concurrency: info.Concurrency})
 	}
 	return views
 }
@@ -200,7 +201,7 @@ func (s *Server) engineViews() []engineView {
 func (s *Server) defaultNarration() store.Narration {
 	n := store.Narration{Speed: 1, Intro: narrate.DefaultIntro, Outro: narrate.DefaultOutro}
 	if len(s.cfg.Engines) > 0 {
-		e := s.cfg.Engines[0]
+		e := s.cfg.Engines[0].Info()
 		n.Engine, n.Model, n.Voice = e.ID, e.DefaultModel, e.DefaultVoice
 	}
 	return n
@@ -229,7 +230,8 @@ func (s *Server) resolveNarration(feed store.Feed, override *narrationOverride) 
 			if !ok {
 				return nil, fmt.Errorf("speech engine %q is not configured", override.Engine)
 			}
-			n.Engine, n.Model, n.Voice = e.ID, e.DefaultModel, e.DefaultVoice
+			info := e.Info()
+			n.Engine, n.Model, n.Voice = info.ID, info.DefaultModel, info.DefaultVoice
 		}
 		if override.Model != "" {
 			n.Model = override.Model
@@ -259,7 +261,8 @@ func (s *Server) applyNarrationForm(base store.Narration, fields map[string]stri
 		if !known {
 			return nil, fmt.Errorf("speech engine %q is not configured", engine)
 		}
-		n.Engine, n.Model, n.Voice = e.ID, e.DefaultModel, e.DefaultVoice
+		info := e.Info()
+		n.Engine, n.Model, n.Voice = info.ID, info.DefaultModel, info.DefaultVoice
 	}
 	if v, ok := fields["narrationModel"]; ok && strings.TrimSpace(v) != "" {
 		n.Model = strings.TrimSpace(v)
@@ -325,13 +328,14 @@ func (s *Server) handleEngineModels(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	id := engine.Info().ID
 	s.catalog.mu.Lock()
-	entry, cached := s.catalog.entries[engine.ID]
+	entry, cached := s.catalog.entries[id]
 	s.catalog.mu.Unlock()
 	if !cached || time.Since(entry.fetched) > catalogTTL {
 		models, err := engine.Models(r.Context())
 		if err != nil {
-			s.logger.Warn("list speech models", "engine", engine.ID, "error", err)
+			s.logger.Warn("list speech models", "engine", id, "error", err)
 			http.Error(w, "couldn't list voices: "+err.Error(), http.StatusBadGateway)
 			return
 		}
@@ -340,7 +344,7 @@ func (s *Server) handleEngineModels(w http.ResponseWriter, r *http.Request) {
 		if s.catalog.entries == nil {
 			s.catalog.entries = make(map[string]catalogEntry)
 		}
-		s.catalog.entries[engine.ID] = entry
+		s.catalog.entries[id] = entry
 		s.catalog.mu.Unlock()
 	}
 	s.writeJSON(w, http.StatusOK, entry.models)
@@ -367,8 +371,9 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown speech engine", http.StatusBadRequest)
 		return
 	}
+	info := engine.Info()
 	if req.Model == "" {
-		req.Model = engine.DefaultModel
+		req.Model = info.DefaultModel
 	}
 	if req.Speed == 0 {
 		req.Speed = 1
@@ -378,7 +383,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := strings.Join([]string{engine.ID, req.Model, req.Voice, strconv.FormatFloat(req.Speed, 'f', -1, 64)}, "\x00")
+	key := strings.Join([]string{info.ID, req.Model, req.Voice, strconv.FormatFloat(req.Speed, 'f', -1, 64)}, "\x00")
 	s.previews.mu.Lock()
 	wav, cached := s.previews.samples[key]
 	s.previews.mu.Unlock()
@@ -387,7 +392,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		pcm, err := engine.Synthesize(ctx, tts.Request{Model: req.Model, Voice: req.Voice, Input: previewText, Speed: req.Speed})
 		if err != nil {
-			s.logger.Warn("voice preview", "engine", engine.ID, "error", err)
+			s.logger.Warn("voice preview", "engine", info.ID, "error", err)
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}

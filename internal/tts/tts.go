@@ -1,7 +1,7 @@
-// Package tts talks to speech engines that implement OpenAI's
-// POST /audio/speech API: OpenRouter's hosted models and self-hosted servers
-// such as Kokoro-FastAPI. Audio is requested as raw PCM so chunks can be
-// joined, padded with silence, and timed exactly before one MP3 encode.
+// Package tts defines the speech engine interface narration depends on and
+// its one implementation, a client for OpenAI's POST /audio/speech API.
+// Self-hosted servers such as Kokoro-FastAPI speak it, and so do hosted
+// services such as OpenRouter, so moving between them is configuration.
 package tts
 
 import (
@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,25 +32,47 @@ const (
 	requestTimeout = 10 * time.Minute
 )
 
-type Engine struct {
+// Engine turns text into speech. Synthesize must return raw PCM at
+// SampleRate, 16-bit little-endian mono, so chunks can be joined, padded
+// with silence, and timed exactly before one MP3 encode.
+type Engine interface {
+	Info() Info
+	Synthesize(ctx context.Context, req Request) ([]byte, error)
+	Models(ctx context.Context) ([]Model, error)
+}
+
+type Info struct {
+	ID           string
+	Name         string
+	DefaultModel string
+	DefaultVoice string
+	// Concurrency is how many chunks may be synthesized at once. Hosted
+	// engines scale out; a local engine is already using every core.
+	Concurrency int
+}
+
+// OpenAI is a client for any server implementing OpenAI's speech API.
+type OpenAI struct {
 	ID           string
 	Name         string
 	BaseURL      string
 	APIKey       string
 	DefaultModel string
 	DefaultVoice string
-	// Concurrency is how many chunks may be synthesized at once. Hosted
-	// engines scale out; a local engine is already using every core.
-	Concurrency int
+	Concurrency  int
 
 	local      bool
 	retryDelay time.Duration
 }
 
+func (e OpenAI) Info() Info {
+	return Info{ID: e.ID, Name: e.Name, DefaultModel: e.DefaultModel, DefaultVoice: e.DefaultVoice, Concurrency: e.Concurrency}
+}
+
 // OpenRouter returns the hosted engine. Its catalog is public; the key is
 // only needed to synthesize.
-func OpenRouter(apiKey string) Engine {
-	return Engine{
+func OpenRouter(apiKey string) OpenAI {
+	return OpenAI{
 		ID:           "openrouter",
 		Name:         "OpenRouter",
 		BaseURL:      "https://openrouter.ai/api/v1",
@@ -64,8 +85,8 @@ func OpenRouter(apiKey string) Engine {
 
 // Local returns a self-hosted OpenAI-compatible engine, for example
 // Kokoro-FastAPI at http://kokoro:8880/v1.
-func Local(baseURL, model string) Engine {
-	return Engine{
+func Local(baseURL, model string) OpenAI {
+	return OpenAI{
 		ID:           "local",
 		Name:         "This server",
 		BaseURL:      strings.TrimRight(baseURL, "/"),
@@ -94,7 +115,7 @@ type Model struct {
 
 // Synthesize returns raw PCM for one chunk of text, retrying rate limits and
 // server errors.
-func (e Engine) Synthesize(ctx context.Context, req Request) ([]byte, error) {
+func (e OpenAI) Synthesize(ctx context.Context, req Request) ([]byte, error) {
 	body := map[string]any{
 		"model":           req.Model,
 		"voice":           req.Voice,
@@ -132,7 +153,7 @@ func (e Engine) Synthesize(ctx context.Context, req Request) ([]byte, error) {
 	}
 }
 
-func (e Engine) post(ctx context.Context, payload []byte) ([]byte, bool, error) {
+func (e OpenAI) post(ctx context.Context, payload []byte) ([]byte, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, e.BaseURL+"/audio/speech", bytes.NewReader(payload))
@@ -165,7 +186,7 @@ func (e Engine) post(ctx context.Context, payload []byte) ([]byte, bool, error) 
 }
 
 // Models lists the speech models and voices the engine offers.
-func (e Engine) Models(ctx context.Context) ([]Model, error) {
+func (e OpenAI) Models(ctx context.Context) ([]Model, error) {
 	if e.local {
 		return e.localModels(ctx)
 	}
@@ -200,7 +221,7 @@ func (e Engine) Models(ctx context.Context) ([]Model, error) {
 	return models, nil
 }
 
-func (e Engine) localModels(ctx context.Context) ([]Model, error) {
+func (e OpenAI) localModels(ctx context.Context) ([]Model, error) {
 	var doc struct {
 		Voices []string `json:"voices"`
 	}
@@ -211,7 +232,7 @@ func (e Engine) localModels(ctx context.Context) ([]Model, error) {
 	return []Model{{ID: e.DefaultModel, Name: e.DefaultModel, Voices: doc.Voices}}, nil
 }
 
-func (e Engine) getJSON(ctx context.Context, path string, v any) error {
+func (e OpenAI) getJSON(ctx context.Context, path string, v any) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.BaseURL+path, nil)
@@ -233,13 +254,13 @@ func (e Engine) getJSON(ctx context.Context, path string, v any) error {
 	return nil
 }
 
-func (e Engine) authorize(req *http.Request) {
+func (e OpenAI) authorize(req *http.Request) {
 	if e.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+e.APIKey)
 	}
 }
 
-func (e Engine) label() string {
+func (e OpenAI) label() string {
 	if e.Name != "" {
 		return e.Name
 	}
@@ -308,5 +329,3 @@ func WAV(pcm []byte) []byte {
 	b.Write(pcm)
 	return b.Bytes()
 }
-
-var ErrNoEngine = errors.New("no speech engine is configured")

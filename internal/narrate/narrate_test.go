@@ -58,8 +58,8 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 	return f
 }
 
-func (f *fakeEngine) engine() tts.Engine {
-	return tts.Engine{ID: "fake", Name: "Fake", BaseURL: f.server.URL, Concurrency: 2}
+func (f *fakeEngine) engine() tts.OpenAI {
+	return tts.OpenAI{ID: "fake", Name: "Fake", BaseURL: f.server.URL, Concurrency: 2}
 }
 
 func writeFakeDefuddle(t *testing.T, content string) string {

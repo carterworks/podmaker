@@ -25,7 +25,7 @@ func TestSynthesizeSendsOpenAISpeechRequest(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := Engine{BaseURL: srv.URL + "/v1", APIKey: "secret"}
+	e := OpenAI{BaseURL: srv.URL + "/v1", APIKey: "secret"}
 	pcm, err := e.Synthesize(context.Background(), Request{Model: "m", Voice: "v", Input: "Hello.", Speed: 1.25})
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestSynthesizeOmitsDefaultSpeedAndMissingKey(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if _, err := (Engine{BaseURL: srv.URL}).Synthesize(context.Background(), Request{Model: "m", Voice: "v", Input: "Hi.", Speed: 1}); err != nil {
+	if _, err := (OpenAI{BaseURL: srv.URL}).Synthesize(context.Background(), Request{Model: "m", Voice: "v", Input: "Hi.", Speed: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := got["speed"]; ok || auth != "" {
@@ -68,7 +68,7 @@ func TestSynthesizeRetriesTransientFailures(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := Engine{BaseURL: srv.URL, retryDelay: time.Millisecond}
+	e := OpenAI{BaseURL: srv.URL, retryDelay: time.Millisecond}
 	if _, err := e.Synthesize(context.Background(), Request{Input: "Hi."}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestSynthesizeDoesNotRetryClientErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := Engine{Name: "Local", BaseURL: srv.URL, retryDelay: time.Millisecond}
+	e := OpenAI{Name: "Local", BaseURL: srv.URL, retryDelay: time.Millisecond}
 	_, err := e.Synthesize(context.Background(), Request{Input: "Hi."})
 	if err == nil || !strings.Contains(err.Error(), "voice not found") || !strings.Contains(err.Error(), "400") {
 		t.Fatalf("err = %v", err)
@@ -100,7 +100,7 @@ func TestSynthesizeRejectsOddPCM(t *testing.T) {
 		w.Write([]byte{1, 2, 3})
 	}))
 	defer srv.Close()
-	if _, err := (Engine{BaseURL: srv.URL, retryDelay: time.Millisecond}).Synthesize(context.Background(), Request{Input: "Hi."}); err == nil {
+	if _, err := (OpenAI{BaseURL: srv.URL, retryDelay: time.Millisecond}).Synthesize(context.Background(), Request{Input: "Hi."}); err == nil {
 		t.Fatal("expected error for truncated PCM")
 	}
 }

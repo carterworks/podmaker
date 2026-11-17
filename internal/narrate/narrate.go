@@ -47,7 +47,7 @@ type Narrator struct {
 func New(st *store.Store, engines []tts.Engine, defuddle, ffmpeg string, logger *slog.Logger) *Narrator {
 	byID := make(map[string]tts.Engine, len(engines))
 	for _, e := range engines {
-		byID[e.ID] = e
+		byID[e.Info().ID] = e
 	}
 	return &Narrator{store: st, engines: byID, defuddle: defuddle, ffmpeg: ffmpeg, logger: logger}
 }
@@ -156,7 +156,7 @@ func (n *Narrator) synthesize(ctx context.Context, engine tts.Engine, cfg *store
 	}
 	report(jobs.Progress{Total: len(chunks)})
 
-	slots := make(chan struct{}, max(engine.Concurrency, 1))
+	slots := make(chan struct{}, max(engine.Info().Concurrency, 1))
 	var wg sync.WaitGroup
 	for i, c := range chunks {
 		paths[i] = filepath.Join(work, chunkName(cfg, c.Text))
