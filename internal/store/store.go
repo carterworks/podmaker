@@ -106,7 +106,7 @@ type Store struct {
 }
 
 func Open(dir string) (*Store, error) {
-	for _, sub := range []string{"media", "images", "tmp"} {
+	for _, sub := range []string{"media", "images", "articles", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			return nil, fmt.Errorf("create data dir: %w", err)
 		}
@@ -175,6 +175,9 @@ func (s *Store) Dir() string      { return s.dir }
 func (s *Store) MediaDir() string { return filepath.Join(s.dir, "media") }
 func (s *Store) ImageDir() string { return filepath.Join(s.dir, "images") }
 func (s *Store) TempDir() string  { return filepath.Join(s.dir, "tmp") }
+
+// ArticleDir holds pasted article text until its episode is deleted.
+func (s *Store) ArticleDir() string { return filepath.Join(s.dir, "articles") }
 
 func (s *Store) List() []Episode {
 	s.mu.RLock()
