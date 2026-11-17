@@ -1,23 +1,29 @@
 # PodMaker
 
-Turn YouTube videos into private podcast feeds you host yourself.
+Turn videos and articles into private podcast feeds you host yourself.
 
-Paste a link into the web interface. PodMaker downloads the audio with
-[yt-dlp](https://github.com/yt-dlp/yt-dlp), converts it to an MP3 with
-[ffmpeg](https://ffmpeg.org/), and adds it to the feed you choose. Subscribe to
-each feed in Overcast, Pocket Casts, Apple Podcasts, or any app that accepts a
-custom feed.
+Paste a video link into the web interface and PodMaker downloads the audio with
+[yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste an article link, or the
+article's text, and PodMaker extracts it with
+[Defuddle](https://github.com/kepano/defuddle) and reads it aloud with a
+text-to-speech engine running on your own server. Either way it makes an MP3
+with [ffmpeg](https://ffmpeg.org/) and adds it to the feed you choose. Subscribe
+to each feed in Overcast, Pocket Casts, Apple Podcasts, or any app that accepts
+a custom feed, or listen in the page's own player.
 
 - **Multiple private feeds.** Each feed has its own URL, title, description,
   artwork, and episode list. Start with one, add more whenever you want.
 - **Ready-made artwork.** Every feed gets a bundled 1400 × 1400 default cover,
   and you can replace it with your own upload at any time.
 - **Private by link.** Feeds and audio live behind unguessable token paths.
+- **Articles, read aloud.** Each feed has its own voice, speed, and spoken
+  intro and outro. Narrated articles come with a transcript and with chapters
+  taken from their headings.
 - **Transcripts and chapters.** When a video has captions or chapters, new
   episodes get a WebVTT transcript and Podcasting 2.0 JSON chapters in their
   feed.
-- **Small footprint.** One Go binary, embedded UI, no database, one download at a time.
-- **Easy to run.** A multi-stage Docker image with yt-dlp and ffmpeg included.
+- **Small footprint.** One Go binary, embedded UI, no database, one episode at a time.
+- **Easy to run.** A multi-stage Docker image with yt-dlp, Defuddle, and ffmpeg included.
 - **Easy to build.** GitHub Actions tests the code and publishes an image to GHCR.
 
 ## Quick start
@@ -98,6 +104,11 @@ is pure Go.
 | `PODCAST_LANGUAGE` | `en-us` | RSS language code for the initial and new feeds. |
 | `PODCAST_CATEGORY` | `Technology` | Apple Podcasts category for the initial and new feeds. |
 | `YTDLP_PATH` | `yt-dlp` | Path to the yt-dlp binary. |
+| `DEFUDDLE_PATH` | `defuddle` | Path to the Defuddle CLI used to extract articles. |
+| `FFMPEG_PATH` | `ffmpeg` | Path to ffmpeg, used to encode narrated articles. |
+| `TTS_LOCAL_URL` | _(empty)_ | Base URL of a self-hosted OpenAI-compatible speech server, e.g. `http://kokoro:8880/v1`. Turns on article narration. |
+| `TTS_LOCAL_MODEL` | `kokoro` | Model name sent to that server. |
+| `OPENROUTER_API_KEY` | _(empty)_ | Optional, paid. Adds OpenRouter's hosted voices as a second engine. Leave unset to keep everything local. |
 
 ### Health checks
 
@@ -157,17 +168,76 @@ The iOS share sheet can't target a web page directly, so use a Shortcut:
 Running the shortcut from YouTube's share sheet opens PodMaker with the video
 ready; tap **Add episode**.
 
+## Articles
+
+Article narration needs a text-to-speech server that implements OpenAI's
+`POST /v1/audio/speech` API and can return raw PCM, plus `GET
+/v1/audio/voices` so the UI can list voices.
+[Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) does both. Run it
+next to PodMaker and point `TTS_LOCAL_URL` at it:
+
+```yaml
+services:
+  podmaker:
+    # ...as above, plus:
+    environment:
+      TTS_LOCAL_URL: http://kokoro:8880/v1
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    restart: unless-stopped
+```
+
+Without a speech server, videos work as before and the article controls
+explain how to turn narration on.
+
+To add an article, paste its link, or the article itself, into the same box as
+videos. Links from known video sites are treated as videos and everything else
+as an article; the Video/Article switch overrides the guess. Pasted text may be
+plain text or Markdown; its first heading becomes the title unless you type
+one.
+
+Each feed's edit dialog has a **Narration** section: voice (with a sample
+button), speed, and an intro and outro read before and after every article.
+Templates take `{title}`, `{author}`, `{site}`, `{date}`, and `{feed}`. Text in
+square brackets is dropped when a placeholder inside it is empty, so the
+default intro, `{title}[, by {author}][, from {site}].`, still reads well for
+an article without a byline. The voice chip next to the add button changes the
+voice or speed for one article without touching the feed.
+
+How a narrated episode is made:
+
+- Defuddle extracts the article. PodMaker keeps paragraphs, lists, quotes, and
+  headings, and leaves out what cannot be followed by ear: code, tables,
+  figures, footnotes, and reference sections.
+- The text is split at sentence boundaries into requests of at most 1,500
+  characters. Each request's audio is kept on disk until the episode is done,
+  so retrying a failed article only synthesizes what is missing.
+- The pieces are joined with fixed pauses between paragraphs and around
+  headings, then encoded once as a 64 kbps constant-bitrate MP3 with the
+  article's lead image as cover art.
+- Because the exact length of every piece is known, each episode also gets a
+  WebVTT transcript and, when the article has headings, Podcasting 2.0
+  chapters.
+
+On a small CPU, a local engine runs at about real time: an Intel N150 took
+about 38 minutes for a 5,000-word article with Kokoro. Articles queue behind
+videos and run one at a time.
+
 ## How it works
 
 - Each feed has a title, description, optional artwork, and a unique random URL
   token. The default feed is created on first run; new feeds are created from the
   web UI.
 - `POST /api/episodes` validates the URL, normalizes YouTube share links, and
-  queues the episode for a specific feed. The same video may be added to more
-  than one feed, but duplicates within a feed are rejected.
-- A single background worker asks yt-dlp for metadata, then downloads the best
+  queues the episode for a specific feed. The same video or article may be
+  added to more than one feed, but duplicates within a feed are rejected.
+  Article links lose their fragment and tracking parameters first.
+- A single background worker takes the oldest queued episode from
+  `episodes.json`, so the queue survives restarts. Jobs run one at a time so
+  encoding and speech synthesis do not compete for the CPU.
+- For a video, the worker asks yt-dlp for metadata, then downloads the best
   audio and converts it to MP3 (VBR quality 5) with embedded title, artist, and
-  cover art. Jobs run one at a time so encoding does not hog the machine.
+  cover art.
 - After the audio download, a second yt-dlp pass fetches manual captions first,
   then auto-generated captions, preferring English. YouTube's rolling caption
   VTT is rewritten into clean WebVTT (one line per cue, no word-timing tags or
@@ -221,6 +291,8 @@ data/
 ├── images/
 │   ├── <episode-id>.jpg       # episode cover from YouTube
 │   └── feed-<feed-id>-<id>.jpg|png
+├── articles/
+│   └── <episode-id>.txt       # pasted article text
 ├── media/
 │   ├── <episode-id>.mp3
 │   ├── <episode-id>.vtt       # transcript, when available
