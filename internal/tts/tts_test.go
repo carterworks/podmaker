@@ -172,3 +172,18 @@ func TestDuration(t *testing.T) {
 		t.Fatalf("duration = %v", d)
 	}
 }
+
+func TestLocalModelsAcceptVoiceObjects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"voices":[{"id":"af_heart","name":"af_heart","overall_grade":"A"},{"id":"am_adam","name":"am_adam"},"bf_emma"]}`))
+	}))
+	defer srv.Close()
+
+	models, err := Local(srv.URL, "kokoro").Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(models[0].Voices, ","); got != "af_heart,am_adam,bf_emma" {
+		t.Fatalf("voices = %q", got)
+	}
+}
