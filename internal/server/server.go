@@ -23,10 +23,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/feed"
 	"github.com/carterworks/podmaker/internal/jobs"
+	"github.com/carterworks/podmaker/internal/narrate"
 	"github.com/carterworks/podmaker/internal/store"
+	"github.com/carterworks/podmaker/internal/tts"
 )
 
 //go:embed web
@@ -51,6 +52,7 @@ type Config struct {
 	Version       string
 	Commit        string
 	BuildDate     string
+	Engines       []tts.Engine
 }
 
 type Server struct {
@@ -61,36 +63,46 @@ type Server struct {
 	web            fs.FS
 	defaultArtwork []byte
 	mux            *http.ServeMux
+	engines        map[string]tts.Engine
+	catalog        catalog
+	previews       previewCache
 }
 
 type feedView struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	Description  string `json:"description"`
-	FeedURL      string `json:"feedUrl"`
-	ImageURL     string `json:"imageUrl,omitempty"`
-	ArtworkURL   string `json:"artworkUrl,omitempty"`
-	EpisodeCount int    `json:"episodeCount"`
+	ID           string          `json:"id"`
+	Title        string          `json:"title"`
+	Description  string          `json:"description"`
+	FeedURL      string          `json:"feedUrl"`
+	ImageURL     string          `json:"imageUrl,omitempty"`
+	ArtworkURL   string          `json:"artworkUrl,omitempty"`
+	EpisodeCount int             `json:"episodeCount"`
+	Narration    store.Narration `json:"narration"`
 }
 
 type episodeView struct {
-	ID              string       `json:"id"`
-	FeedID          string       `json:"feedId"`
-	SourceURL       string       `json:"sourceUrl"`
-	Title           string       `json:"title"`
-	Author          string       `json:"author,omitempty"`
-	DurationSeconds int          `json:"durationSeconds"`
-	Published       time.Time    `json:"published"`
-	Status          store.Status `json:"status"`
-	Error           string       `json:"error,omitempty"`
-	SizeBytes       int64        `json:"sizeBytes"`
-	MediaURL        string       `json:"mediaUrl,omitempty"`
-	ImageURL        string       `json:"imageUrl,omitempty"`
+	ID              string           `json:"id"`
+	FeedID          string           `json:"feedId"`
+	Kind            store.Kind       `json:"kind"`
+	Progress        *jobs.Progress   `json:"progress,omitempty"`
+	Narration       *store.Narration `json:"narration,omitempty"`
+	TranscriptURL   string           `json:"transcriptUrl,omitempty"`
+	ChaptersURL     string           `json:"chaptersUrl,omitempty"`
+	SourceURL       string           `json:"sourceUrl"`
+	Title           string           `json:"title"`
+	Author          string           `json:"author,omitempty"`
+	DurationSeconds int              `json:"durationSeconds"`
+	Published       time.Time        `json:"published"`
+	Status          store.Status     `json:"status"`
+	Error           string           `json:"error,omitempty"`
+	SizeBytes       int64            `json:"sizeBytes"`
+	MediaURL        string           `json:"mediaUrl,omitempty"`
+	ImageURL        string           `json:"imageUrl,omitempty"`
 }
 
 type stateResponse struct {
 	Feeds    []feedView    `json:"feeds"`
 	Episodes []episodeView `json:"episodes"`
+	Engines  []engineView  `json:"engines"`
 }
 
 type healthResponse struct {
@@ -114,6 +126,9 @@ type feedForm struct {
 	description   string
 	artwork       *artworkUpload
 	removeArtwork bool
+	// narration holds only the narration fields the form sent, so older
+	// clients that omit them leave a feed's settings alone.
+	narration map[string]string
 }
 
 func New(cfg Config, st *store.Store, worker *jobs.Worker, logger *slog.Logger) (*Server, error) {
@@ -136,6 +151,10 @@ func New(cfg Config, st *store.Store, worker *jobs.Worker, logger *slog.Logger) 
 		web:            sub,
 		defaultArtwork: defaultArtwork,
 		mux:            http.NewServeMux(),
+		engines:        make(map[string]tts.Engine, len(cfg.Engines)),
+	}
+	for _, e := range cfg.Engines {
+		s.engines[e.ID] = e
 	}
 
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
@@ -151,6 +170,8 @@ func New(cfg Config, st *store.Store, worker *jobs.Worker, logger *slog.Logger) 
 	s.mux.HandleFunc("POST /api/episodes", s.handleAddEpisode)
 	s.mux.HandleFunc("DELETE /api/episodes/{id}", s.handleDeleteEpisode)
 	s.mux.HandleFunc("POST /api/episodes/{id}/retry", s.handleRetryEpisode)
+	s.mux.HandleFunc("GET /api/engines/{id}/models", s.handleEngineModels)
+	s.mux.HandleFunc("POST /api/narration/preview", s.handlePreview)
 	s.mux.HandleFunc("GET /feed/{name}", s.handleFeed)
 	s.mux.HandleFunc("GET /media/{token}/{name}", s.handleMedia)
 	s.mux.HandleFunc("GET /images/{token}/{name}", s.handleImage)
@@ -213,6 +234,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, stateResponse{
 		Feeds:    feedViews,
 		Episodes: episodeViews,
+		Engines:  s.engineViews(),
 	})
 }
 
@@ -250,6 +272,11 @@ func (s *Server) handleCreateFeed(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	narration, err := s.applyNarrationForm(s.defaultNarration(), form.narration)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	feed, err := s.store.AddFeed(store.Feed{
 		Title:       form.title,
@@ -258,6 +285,7 @@ func (s *Server) handleCreateFeed(w http.ResponseWriter, r *http.Request) {
 		Email:       s.cfg.Email,
 		Language:    s.cfg.Language,
 		Category:    s.cfg.Category,
+		Narration:   narration,
 	})
 	if err != nil {
 		s.internalError(w, "create feed", err)
@@ -295,6 +323,14 @@ func (s *Server) handleUpdateFeed(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	narration, err := s.applyNarrationForm(s.feedNarration(existing), form.narration)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if narration == nil {
+		narration = existing.Narration
+	}
 
 	newImage := existing.ImageFile
 	newFile := ""
@@ -314,6 +350,7 @@ func (s *Server) handleUpdateFeed(w http.ResponseWriter, r *http.Request) {
 		f.Title = form.title
 		f.Description = form.description
 		f.ImageFile = newImage
+		f.Narration = narration
 	})
 	if err != nil {
 		if newFile != "" {
@@ -345,6 +382,12 @@ func (s *Server) readFeedForm(w http.ResponseWriter, r *http.Request) (feedForm,
 		title:         strings.TrimSpace(r.FormValue("title")),
 		description:   strings.TrimSpace(r.FormValue("description")),
 		removeArtwork: r.FormValue("removeArtwork") == "true",
+		narration:     map[string]string{},
+	}
+	for _, field := range narrationFields {
+		if values, ok := r.MultipartForm.Value[field]; ok && len(values) > 0 {
+			form.narration[field] = values[0]
+		}
 	}
 	if form.title == "" {
 		http.Error(w, "title is required", http.StatusBadRequest)
@@ -423,60 +466,6 @@ func (s *Server) removeImageFile(name string) {
 	os.Remove(filepath.Join(s.store.ImageDir(), name))
 }
 
-func (s *Server) handleAddEpisode(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		http.Error(w, "content type must be application/json", http.StatusUnsupportedMediaType)
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	var req struct {
-		URL    string `json:"url"`
-		FeedID string `json:"feedId"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
-		return
-	}
-
-	feed, ok := s.chooseFeed(req.FeedID)
-	if !ok {
-		http.Error(w, "feed not found", http.StatusBadRequest)
-		return
-	}
-
-	canonical, err := download.CanonicalURL(req.URL)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	for _, ep := range s.store.ListByFeed(feed.ID) {
-		if ep.SourceURL == canonical && ep.Status != store.StatusFailed {
-			http.Error(w, "that video is already in this feed", http.StatusConflict)
-			return
-		}
-	}
-
-	id, err := store.NewID()
-	if err != nil {
-		s.internalError(w, "generate episode ID", err)
-		return
-	}
-	ep := store.Episode{
-		ID:        id,
-		FeedID:    feed.ID,
-		SourceURL: canonical,
-		Published: time.Now().UTC(),
-		Status:    store.StatusQueued,
-	}
-	if err := s.store.Add(ep); err != nil {
-		s.internalError(w, "save episode", err)
-		return
-	}
-	s.worker.Wake()
-	s.logger.Info("episode queued", "id", id, "feed_id", feed.ID, "url", canonical)
-	s.writeJSON(w, http.StatusAccepted, s.episodeView(ep, feed.Token))
-}
-
 // chooseFeed uses the requested feed, or the oldest feed when the request
 // comes from a client written before feeds existed.
 func (s *Server) chooseFeed(feedID string) (store.Feed, bool) {
@@ -514,6 +503,10 @@ func (s *Server) handleDeleteEpisode(w http.ResponseWriter, r *http.Request) {
 	}
 	if ep.ImageFile != "" {
 		os.Remove(filepath.Join(s.store.ImageDir(), ep.ImageFile))
+	}
+	if ep.Kind == store.KindArticle {
+		os.Remove(filepath.Join(s.store.ArticleDir(), ep.ID+".txt"))
+		os.RemoveAll(narrate.WorkDir(s.store, ep.ID))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -729,6 +722,7 @@ func (s *Server) feedView(r *http.Request, feed store.Feed) feedView {
 		FeedURL:      s.feedURL(r, feed),
 		ImageURL:     s.imageURL(feed, s.feedImageFile(feed)),
 		EpisodeCount: len(s.store.ListByFeed(feed.ID)),
+		Narration:    s.feedNarration(feed),
 	}
 	if feed.ImageFile != "" {
 		view.ArtworkURL = view.ImageURL
@@ -750,6 +744,8 @@ func (s *Server) episodeView(ep store.Episode, token string) episodeView {
 	view := episodeView{
 		ID:              ep.ID,
 		FeedID:          ep.FeedID,
+		Kind:            ep.Kind,
+		Narration:       ep.Narration,
 		SourceURL:       ep.SourceURL,
 		Title:           ep.Title,
 		Author:          ep.Author,
@@ -759,12 +755,21 @@ func (s *Server) episodeView(ep store.Episode, token string) episodeView {
 		Error:           ep.Error,
 		SizeBytes:       ep.SizeBytes,
 	}
+	if p, ok := s.worker.Progress(ep.ID); ok {
+		view.Progress = &p
+	}
 	if token == "" {
 		return view
 	}
 	escapedToken := url.PathEscape(token)
 	if ep.Status == store.StatusReady && ep.MediaFile != "" {
 		view.MediaURL = "/media/" + escapedToken + "/" + url.PathEscape(ep.MediaFile)
+		if ep.TranscriptFile != "" {
+			view.TranscriptURL = "/media/" + escapedToken + "/" + url.PathEscape(ep.TranscriptFile)
+		}
+		if ep.ChaptersFile != "" {
+			view.ChaptersURL = "/media/" + escapedToken + "/" + url.PathEscape(ep.ChaptersFile)
+		}
 	}
 	if ep.ImageFile != "" {
 		view.ImageURL = "/images/" + escapedToken + "/" + url.PathEscape(ep.ImageFile)

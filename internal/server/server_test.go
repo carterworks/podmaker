@@ -20,11 +20,17 @@ import (
 
 	"github.com/carterworks/podmaker/internal/jobs"
 	"github.com/carterworks/podmaker/internal/store"
+	"github.com/carterworks/podmaker/internal/tts"
 )
 
 const testToken = "testtoken"
 
 func newTestServer(t *testing.T) (*Server, *store.Store, store.Feed) {
+	t.Helper()
+	return newTestServerWith(t)
+}
+
+func newTestServerWith(t *testing.T, engines ...tts.Engine) (*Server, *store.Store, store.Feed) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -50,6 +56,7 @@ func newTestServer(t *testing.T) (*Server, *store.Store, store.Feed) {
 		Language:      "en-us",
 		Category:      "Technology",
 		PublicBaseURL: "https://pod.example.com",
+		Engines:       engines,
 	}, st, worker, logger)
 	if err != nil {
 		t.Fatal(err)
