@@ -40,6 +40,9 @@ type Engine struct {
 	APIKey       string
 	DefaultModel string
 	DefaultVoice string
+	// Concurrency is how many chunks may be synthesized at once. Hosted
+	// engines scale out; a local engine is already using every core.
+	Concurrency int
 
 	local      bool
 	retryDelay time.Duration
@@ -55,6 +58,7 @@ func OpenRouter(apiKey string) Engine {
 		APIKey:       apiKey,
 		DefaultModel: "hexgrad/kokoro-82m",
 		DefaultVoice: "af_heart",
+		Concurrency:  4,
 	}
 }
 
@@ -67,6 +71,7 @@ func Local(baseURL, model string) Engine {
 		BaseURL:      strings.TrimRight(baseURL, "/"),
 		DefaultModel: model,
 		DefaultVoice: "af_heart",
+		Concurrency:  1,
 		local:        true,
 	}
 }
