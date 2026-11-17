@@ -16,6 +16,7 @@ import (
 	"github.com/carterworks/podmaker/internal/config"
 	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/jobs"
+	"github.com/carterworks/podmaker/internal/narrate"
 	"github.com/carterworks/podmaker/internal/server"
 	"github.com/carterworks/podmaker/internal/store"
 )
@@ -57,12 +58,23 @@ func run(logger *slog.Logger) error {
 	}
 
 	worker := jobs.New(st, logger, map[store.Kind]jobs.Processor{
-		store.KindVideo: download.New(st, cfg.YTDLP, logger).Processor(),
+		store.KindVideo:   download.New(st, cfg.YTDLP, logger).Processor(),
+		store.KindArticle: narrate.New(st, cfg.Engines, cfg.Defuddle, cfg.FFmpeg, logger).Processor(),
 	})
-	if path, err := exec.LookPath(cfg.YTDLP); err != nil {
-		logger.Warn("yt-dlp not found; episode downloads will fail", "path", cfg.YTDLP)
-	} else {
-		logger.Info("using yt-dlp", "path", path)
+	for _, tool := range []struct{ name, path string }{
+		{"yt-dlp", cfg.YTDLP}, {"defuddle", cfg.Defuddle}, {"ffmpeg", cfg.FFmpeg},
+	} {
+		if path, err := exec.LookPath(tool.path); err != nil {
+			logger.Warn(tool.name+" not found; episodes that need it will fail", "path", tool.path)
+		} else {
+			logger.Info("using "+tool.name, "path", path)
+		}
+	}
+	if len(cfg.Engines) == 0 {
+		logger.Info("article narration is off; set OPENROUTER_API_KEY or TTS_LOCAL_URL to turn it on")
+	}
+	for _, e := range cfg.Engines {
+		logger.Info("speech engine", "id", e.ID, "url", e.BaseURL, "model", e.DefaultModel)
 	}
 
 	srv, err := server.New(server.Config{
@@ -74,6 +86,7 @@ func run(logger *slog.Logger) error {
 		Version:       buildinfo.VersionString(),
 		Commit:        buildinfo.Commit,
 		BuildDate:     buildinfo.BuildDate,
+		Engines:       cfg.Engines,
 	}, st, worker, logger)
 	if err != nil {
 		return err

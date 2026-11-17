@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/carterworks/podmaker/internal/tts"
 )
 
 type Config struct {
@@ -26,6 +28,11 @@ type Config struct {
 	Language      string
 	Category      string
 	YTDLP         string
+	Defuddle      string
+	FFmpeg        string
+	// Engines lists speech engines in order of preference; the first is the
+	// default for new feeds.
+	Engines []tts.Engine
 }
 
 func Load() (Config, error) {
@@ -56,6 +63,11 @@ func Load() (Config, error) {
 		}
 	}
 
+	engines, err := speechEngines()
+	if err != nil {
+		return Config{}, err
+	}
+
 	port := env("PORT", "8080")
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return Config{}, errors.New("PORT must be a number between 1 and 65535")
@@ -73,7 +85,27 @@ func Load() (Config, error) {
 		Language:      env("PODCAST_LANGUAGE", "en-us"),
 		Category:      env("PODCAST_CATEGORY", "Technology"),
 		YTDLP:         env("YTDLP_PATH", "yt-dlp"),
+		Defuddle:      env("DEFUDDLE_PATH", "defuddle"),
+		FFmpeg:        env("FFMPEG_PATH", "ffmpeg"),
+		Engines:       engines,
 	}, nil
+}
+
+// speechEngines puts a self-hosted engine first because it costs nothing
+// per article; OpenRouter is only offered when there is a key to pay with.
+func speechEngines() ([]tts.Engine, error) {
+	var engines []tts.Engine
+	if local := env("TTS_LOCAL_URL", ""); local != "" {
+		u, err := url.Parse(local)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, errors.New("TTS_LOCAL_URL must be an absolute http:// or https:// URL, such as http://kokoro:8880/v1")
+		}
+		engines = append(engines, tts.Local(local, env("TTS_LOCAL_MODEL", "kokoro")))
+	}
+	if key := env("OPENROUTER_API_KEY", ""); key != "" {
+		engines = append(engines, tts.OpenRouter(key))
+	}
+	return engines, nil
 }
 
 func loadOrCreateToken(dir string) (string, error) {
