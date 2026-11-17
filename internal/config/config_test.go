@@ -13,6 +13,7 @@ func clearEnv(t *testing.T) {
 		"PORT", "DATA_DIR", "PUBLIC_BASE_URL", "FEED_TOKEN",
 		"PODCAST_TITLE", "PODCAST_DESCRIPTION", "PODCAST_AUTHOR",
 		"PODCAST_EMAIL", "PODCAST_LANGUAGE", "PODCAST_CATEGORY", "YTDLP_PATH",
+		"DEFUDDLE_PATH", "FFMPEG_PATH", "OPENROUTER_API_KEY", "TTS_LOCAL_URL", "TTS_LOCAL_MODEL",
 	} {
 		t.Setenv(key, "")
 	}
@@ -97,5 +98,40 @@ func TestInvalidTokenAndBaseURL(t *testing.T) {
 	t.Setenv("PUBLIC_BASE_URL", "https://example.com/?a=1")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "query") {
 		t.Fatalf("expected query error, got %v", err)
+	}
+}
+
+func TestSpeechEngines(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATA_DIR", t.TempDir())
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Engines) != 0 || cfg.Defuddle != "defuddle" || cfg.FFmpeg != "ffmpeg" {
+		t.Fatalf("defaults: engines=%+v defuddle=%q ffmpeg=%q", cfg.Engines, cfg.Defuddle, cfg.FFmpeg)
+	}
+
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-test")
+	t.Setenv("TTS_LOCAL_URL", "http://kokoro:8880/v1/")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Engines) != 2 {
+		t.Fatalf("engines = %+v", cfg.Engines)
+	}
+	local, hosted := cfg.Engines[0], cfg.Engines[1]
+	if local.ID != "local" || local.BaseURL != "http://kokoro:8880/v1" || local.DefaultModel != "kokoro" {
+		t.Fatalf("local engine first = %+v", local)
+	}
+	if hosted.ID != "openrouter" || hosted.APIKey != "sk-or-test" {
+		t.Fatalf("hosted engine = %+v", hosted)
+	}
+
+	t.Setenv("TTS_LOCAL_URL", "kokoro:8880")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "TTS_LOCAL_URL") {
+		t.Fatalf("expected invalid TTS_LOCAL_URL error, got %v", err)
 	}
 }
