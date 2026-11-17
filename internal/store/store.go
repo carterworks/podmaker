@@ -25,6 +25,14 @@ const (
 	StatusFailed  Status = "failed"
 )
 
+// Kind says which pipeline produces an episode's audio.
+type Kind string
+
+const (
+	KindVideo   Kind = "video"
+	KindArticle Kind = "article"
+)
+
 // ErrNotFound is returned when an episode ID does not exist.
 var ErrNotFound = errors.New("episode not found")
 
@@ -34,6 +42,7 @@ var ErrFeedNotFound = errors.New("feed not found")
 type Episode struct {
 	ID                 string    `json:"id"`
 	FeedID             string    `json:"feedId"`
+	Kind               Kind      `json:"kind"`
 	SourceURL          string    `json:"sourceUrl"`
 	SourceID           string    `json:"sourceId,omitempty"`
 	Title              string    `json:"title"`
@@ -49,6 +58,19 @@ type Episode struct {
 	TranscriptLanguage string    `json:"transcriptLanguage,omitempty"`
 	ChaptersFile       string    `json:"chaptersFile,omitempty"`
 	SizeBytes          int64     `json:"sizeBytes,omitempty"`
+	// Narration is resolved when an article is queued so a retry sounds the
+	// same even if the feed's defaults change in between.
+	Narration *Narration `json:"narration,omitempty"`
+}
+
+// Narration selects the speech engine, voice and spoken framing for articles.
+type Narration struct {
+	Engine string  `json:"engine"`
+	Model  string  `json:"model"`
+	Voice  string  `json:"voice"`
+	Speed  float64 `json:"speed"`
+	Intro  string  `json:"intro"`
+	Outro  string  `json:"outro"`
 }
 
 type Feed struct {
@@ -62,6 +84,8 @@ type Feed struct {
 	Category    string    `json:"category,omitempty"`
 	ImageFile   string    `json:"imageFile,omitempty"`
 	Created     time.Time `json:"created"`
+	// Narration holds this feed's article defaults; nil means the server's.
+	Narration *Narration `json:"narration,omitempty"`
 }
 
 type episodesDiskState struct {
@@ -118,6 +142,9 @@ func (s *Store) loadEpisodes() error {
 		return fmt.Errorf("parse %s: %w", s.episodesPath, err)
 	}
 	for _, ep := range state.Episodes {
+		if ep.Kind == "" {
+			ep.Kind = KindVideo
+		}
 		s.episodes[ep.ID] = ep
 	}
 	return nil
@@ -179,6 +206,25 @@ func (s *Store) Get(id string) (Episode, bool) {
 	return ep, ok
 }
 
+// NextQueued returns the queued episode that has waited longest.
+func (s *Store) NextQueued() (Episode, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var next Episode
+	found := false
+	for _, ep := range s.episodes {
+		if ep.Status != StatusQueued {
+			continue
+		}
+		if !found || ep.Published.Before(next.Published) ||
+			(ep.Published.Equal(next.Published) && ep.ID < next.ID) {
+			next, found = ep, true
+		}
+	}
+	return next, found
+}
+
 func (s *Store) Add(ep Episode) error {
 	if ep.ID == "" {
 		return errors.New("episode ID is required")
@@ -188,6 +234,9 @@ func (s *Store) Add(ep Episode) error {
 	}
 	if ep.Status == "" {
 		ep.Status = StatusQueued
+	}
+	if ep.Kind == "" {
+		ep.Kind = KindVideo
 	}
 
 	s.mu.Lock()
