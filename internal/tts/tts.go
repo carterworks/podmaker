@@ -223,13 +223,39 @@ func (e OpenAI) Models(ctx context.Context) ([]Model, error) {
 
 func (e OpenAI) localModels(ctx context.Context) ([]Model, error) {
 	var doc struct {
-		Voices []string `json:"voices"`
+		Voices []voiceEntry `json:"voices"`
 	}
 	if err := e.getJSON(ctx, "/audio/voices", &doc); err != nil {
 		return nil, err
 	}
-	sort.Strings(doc.Voices)
-	return []Model{{ID: e.DefaultModel, Name: e.DefaultModel, Voices: doc.Voices}}, nil
+	voices := make([]string, 0, len(doc.Voices))
+	for _, v := range doc.Voices {
+		if v != "" {
+			voices = append(voices, string(v))
+		}
+	}
+	sort.Strings(voices)
+	return []Model{{ID: e.DefaultModel, Name: e.DefaultModel, Voices: voices}}, nil
+}
+
+// voiceEntry accepts both voice list shapes Kokoro-FastAPI has served:
+// plain IDs, and since v0.10 objects with an id and quality grades.
+type voiceEntry string
+
+func (v *voiceEntry) UnmarshalJSON(data []byte) error {
+	var id string
+	if err := json.Unmarshal(data, &id); err == nil {
+		*v = voiceEntry(id)
+		return nil
+	}
+	var obj struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	*v = voiceEntry(obj.ID)
+	return nil
 }
 
 func (e OpenAI) getJSON(ctx context.Context, path string, v any) error {
