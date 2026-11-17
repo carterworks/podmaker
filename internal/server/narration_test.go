@@ -118,7 +118,7 @@ func TestAddArticleRejectsBadInput(t *testing.T) {
 func TestAddArticleWithoutEngineExplainsSetup(t *testing.T) {
 	s, _, feed := newTestServer(t)
 	rr := serve(t, s, "POST", "/api/episodes", strings.NewReader(`{"kind":"article","url":"https://example.com/a","feedId":"`+feed.ID+`"}`))
-	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "OPENROUTER_API_KEY") {
+	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "TTS_LOCAL_URL") || strings.Contains(rr.Body.String(), "OPENROUTER") {
 		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
 	}
 }

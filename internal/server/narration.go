@@ -32,7 +32,7 @@ const (
 	previewText      = "Hi there. This is how your articles will sound, read at this speed."
 )
 
-var errNoEngine = errors.New("no speech engine is configured; set OPENROUTER_API_KEY or TTS_LOCAL_URL")
+var errNoEngine = errors.New("article narration is off; set TTS_LOCAL_URL to a speech server such as Kokoro-FastAPI")
 
 var narrationFields = []string{
 	"narrationEngine", "narrationModel", "narrationVoice",
