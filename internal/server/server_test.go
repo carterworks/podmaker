@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/carterworks/podmaker/internal/download"
+	"github.com/carterworks/podmaker/internal/jobs"
 	"github.com/carterworks/podmaker/internal/store"
 )
 
@@ -43,7 +43,7 @@ func newTestServer(t *testing.T) (*Server, *store.Store, store.Feed) {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	worker := download.New(st, "/nonexistent/yt-dlp", logger)
+	worker := jobs.New(st, logger, nil)
 	s, err := New(Config{
 		Author:        "Carter",
 		Email:         "carter@example.com",
