@@ -16,7 +16,6 @@ import (
 
 const (
 	genericDescription = "Audio from YouTube."
-	articleDescription = "Narrated by PodMaker."
 	atomNamespace      = "http://www.w3.org/2005/Atom"
 	itunesNamespace    = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 	podcastNamespace   = "https://podcastindex.org/namespace/1.0"
@@ -77,7 +76,7 @@ type rssItem struct {
 	Title          string             `xml:"title"`
 	Link           string             `xml:"link"`
 	Description    string             `xml:"description"`
-	GUID           guid               `xml:"guid"`
+	GUID           string             `xml:"guid"`
 	PubDate        string             `xml:"pubDate,omitempty"`
 	Enclosure      enclosure          `xml:"enclosure"`
 	ITunesAuthor   string             `xml:"itunes:author,omitempty"`
@@ -87,13 +86,6 @@ type rssItem struct {
 	ITunesImage    *itunesImage       `xml:"itunes:image,omitempty"`
 	Transcript     *podcastTranscript `xml:"podcast:transcript,omitempty"`
 	Chapters       *podcastChapters   `xml:"podcast:chapters,omitempty"`
-}
-
-// guid omits isPermaLink for source URLs so existing GUIDs, and the
-// subscriptions that track them, stay byte-for-byte the same.
-type guid struct {
-	Value       string `xml:",chardata"`
-	IsPermaLink string `xml:"isPermaLink,attr,omitempty"`
 }
 
 type channelImage struct {
@@ -212,9 +204,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 			title = "Untitled episode"
 		}
 		description := clean(ep.Description)
-		if description == "" && ep.Kind == store.KindArticle {
-			description = articleDescription
-		} else if description == "" {
+		if description == "" {
 			description = genericDescription
 		}
 		if chapters := opts.Chapters[ep.ID]; len(chapters) > 0 {
@@ -224,9 +214,9 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 		if link == "" {
 			link = siteURL + "/"
 		}
-		id := guid{Value: ep.SourceURL}
-		if id.Value == "" {
-			id = guid{Value: "podmaker:episode:" + ep.ID, IsPermaLink: "false"}
+		guid := ep.SourceURL
+		if guid == "" {
+			guid = mediaURL(siteURL, opts.Token, ep.MediaFile, "")
 		}
 
 		published := ep.Published
@@ -238,7 +228,7 @@ func Build(episodes []store.Episode, opts Options) ([]byte, error) {
 			Title:       title,
 			Link:        link,
 			Description: description,
-			GUID:        id,
+			GUID:        guid,
 			PubDate:     published.Format(time.RFC1123Z),
 			Enclosure: enclosure{
 				URL:    mediaURL(siteURL, opts.Token, ep.MediaFile, ""),

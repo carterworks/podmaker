@@ -1,5 +1,5 @@
 // Package download turns a video URL into an MP3 episode using yt-dlp and
-// ffmpeg.
+// ffmpeg, with one job processed at a time to keep CPU use predictable.
 package download
 
 import (
@@ -21,11 +21,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/carterworks/podmaker/internal/jobs"
 	"github.com/carterworks/podmaker/internal/store"
 )
 
-const jobTimeout = 2 * time.Hour
+const defaultJobTimeout = 2 * time.Hour
 
 type Metadata struct {
 	ID                string                      `json:"id"`
@@ -61,22 +60,106 @@ type chaptersDocument struct {
 	Chapters []chapter `json:"chapters"`
 }
 
-type Downloader struct {
-	store  *store.Store
-	ytdlp  string
-	logger *slog.Logger
+type Worker struct {
+	store   *store.Store
+	ytdlp   string
+	logger  *slog.Logger
+	timeout time.Duration
+	queue   chan string
+
+	mu      sync.Mutex
+	cancels map[string]context.CancelFunc
 }
 
-func New(st *store.Store, ytdlp string, logger *slog.Logger) *Downloader {
-	return &Downloader{store: st, ytdlp: ytdlp, logger: logger}
+func New(st *store.Store, ytdlp string, logger *slog.Logger) *Worker {
+	return &Worker{
+		store:   st,
+		ytdlp:   ytdlp,
+		logger:  logger,
+		timeout: defaultJobTimeout,
+		queue:   make(chan string, 256),
+		cancels: make(map[string]context.CancelFunc),
+	}
 }
 
-func (w *Downloader) Processor() jobs.Processor {
-	return jobs.Processor{Run: w.run, Timeout: jobTimeout}
+func (w *Worker) Start(ctx context.Context) {
+	go w.loop(ctx)
 }
 
-func (w *Downloader) run(ctx context.Context, ep store.Episode, _ jobs.Report) error {
-	id := ep.ID
+func (w *Worker) loop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case id := <-w.queue:
+			w.Process(ctx, id)
+		}
+	}
+}
+
+func (w *Worker) Enqueue(id string) {
+	w.queue <- id
+}
+
+// Cancel stops an in-flight job, for example when its episode is deleted.
+func (w *Worker) Cancel(id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if cancel, ok := w.cancels[id]; ok {
+		cancel()
+	}
+}
+
+// Process runs one episode to completion. It is synchronous and safe to call
+// directly in tests; Start drains the queue with a single worker.
+func (w *Worker) Process(ctx context.Context, id string) {
+	ep, ok := w.store.Get(id)
+	if !ok || ep.Status == store.StatusReady {
+		return
+	}
+	if _, err := w.store.Update(id, func(ep *store.Episode) {
+		ep.Status = store.StatusWorking
+		ep.Error = ""
+	}); err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			w.logger.Error("mark episode working", "id", id, "error", err)
+		}
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, w.timeout)
+	defer cancel()
+	w.mu.Lock()
+	w.cancels[id] = cancel
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		delete(w.cancels, id)
+		w.mu.Unlock()
+	}()
+
+	err := w.run(ctx, id)
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = errors.New("download timed out")
+	}
+
+	w.logger.Error("episode download failed", "id", id, "error", err)
+	if _, updateErr := w.store.Update(id, func(ep *store.Episode) {
+		ep.Status = store.StatusFailed
+		ep.Error = truncate(err.Error(), 800)
+	}); updateErr != nil && !errors.Is(updateErr, store.ErrNotFound) {
+		w.logger.Error("mark episode failed", "id", id, "error", updateErr)
+	}
+}
+
+func (w *Worker) run(ctx context.Context, id string) error {
+	ep, ok := w.store.Get(id)
+	if !ok {
+		return store.ErrNotFound
+	}
 	// A previous process may have written these before being interrupted.
 	os.Remove(filepath.Join(w.store.MediaDir(), id+".vtt"))
 	os.Remove(filepath.Join(w.store.MediaDir(), id+".json"))
@@ -200,7 +283,7 @@ func (w *Downloader) run(ctx context.Context, ep store.Episode, _ jobs.Report) e
 	return nil
 }
 
-func (w *Downloader) fetchMetadata(ctx context.Context, sourceURL string) (Metadata, error) {
+func (w *Worker) fetchMetadata(ctx context.Context, sourceURL string) (Metadata, error) {
 	cmd := exec.CommandContext(ctx, w.ytdlp,
 		"--ignore-config",
 		"--no-playlist",
@@ -219,7 +302,7 @@ func (w *Downloader) fetchMetadata(ctx context.Context, sourceURL string) (Metad
 	return parseMetadata(out)
 }
 
-func (w *Downloader) fetchAudio(ctx context.Context, sourceURL, id, tmpDir string) error {
+func (w *Worker) fetchAudio(ctx context.Context, sourceURL, id, tmpDir string) error {
 	cmd := exec.CommandContext(ctx, w.ytdlp,
 		"--ignore-config",
 		"--no-playlist",
@@ -246,7 +329,7 @@ func (w *Downloader) fetchAudio(ctx context.Context, sourceURL, id, tmpDir strin
 	return nil
 }
 
-func (w *Downloader) fetchTranscript(ctx context.Context, sourceURL, id, tmpDir string, meta Metadata) (string, string, error) {
+func (w *Worker) fetchTranscript(ctx context.Context, sourceURL, id, tmpDir string, meta Metadata) (string, string, error) {
 	lang, automatic, ok := selectSubtitle(meta)
 	if !ok {
 		return "", "", nil

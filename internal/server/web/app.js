@@ -1,117 +1,61 @@
 (() => {
   "use strict";
 
-  const $ = (id) => document.getElementById(id);
   const ui = {
-    form: $("add-form"),
-    input: $("add-input"),
-    titleRow: $("add-title-row"),
-    titleInput: $("add-title"),
-    kindGroup: $("add-kind"),
-    summary: $("add-summary"),
-    voiceChip: $("add-voice"),
-    voiceChipLabel: $("add-voice-label"),
-    addButton: $("add-button"),
-    addLabel: $("add-button-label"),
-    addTarget: $("add-target"),
-    feedTabs: $("feed-tabs"),
-    feedTabTemplate: $("feed-tab-template"),
-    newFeed: $("new-feed"),
-    editFeed: $("edit-feed"),
-    feedHeading: $("feed-heading"),
-    feedDescription: $("feed-description"),
-    feedArt: $("feed-art"),
-    feedArtImage: $("feed-art-image"),
-    feedUrl: $("feed-url"),
-    copyFeed: $("copy-feed"),
-    copyLabel: $("copy-feed-label"),
-    episodeList: $("episode-list"),
-    episodeCount: $("episode-count"),
-    libraryMeta: $("library-meta"),
-    emptyState: $("empty-state"),
-    template: $("episode-template"),
-    toasts: $("toasts"),
-    dialog: $("confirm-dialog"),
-    dialogTitle: $("confirm-title"),
-    feedDialog: $("feed-dialog"),
-    feedForm: $("feed-form"),
-    feedDialogTitle: $("feed-dialog-title"),
-    feedDialogSubtitle: $("feed-dialog-subtitle"),
-    feedTitleInput: $("feed-title-input"),
-    feedDescriptionInput: $("feed-description-input"),
-    feedArtwork: $("feed-artwork"),
-    artworkPreview: $("artwork-preview"),
-    artworkPreviewImage: $("artwork-preview-image"),
-    artworkHint: $("artwork-hint"),
-    clearArtwork: $("clear-artwork"),
-    feedFormError: $("feed-form-error"),
-    saveFeed: $("save-feed"),
-    saveFeedLabel: $("save-feed-label"),
-    cancelFeed: $("cancel-feed"),
-    narrationFields: $("narration-fields"),
-    narrationOff: $("narration-off"),
-    narrationControls: $("narration-controls"),
-    engineRow: $("engine-row"),
-    engineField: $("engine-field"),
-    modelField: $("model-field"),
-    engine: $("narration-engine"),
-    model: $("narration-model"),
-    price: $("narration-price"),
-    voice: $("narration-voice"),
-    preview: $("narration-preview"),
-    speed: $("narration-speed"),
-    speedValue: $("narration-speed-value"),
-    intro: $("narration-intro"),
-    outro: $("narration-outro"),
-    templatePreview: $("template-preview"),
-    voiceDialog: $("voice-dialog"),
-    overrideVoice: $("override-voice"),
-    overridePreview: $("override-preview"),
-    overrideSpeed: $("override-speed"),
-    overrideSpeedValue: $("override-speed-value"),
-    overrideReset: $("override-reset"),
-    player: $("player"),
-    audio: $("player-audio"),
-    playerArt: $("player-art"),
-    playerTitle: $("player-title"),
-    playerSubtitle: $("player-subtitle"),
-    playerToggle: $("player-toggle"),
-    playerBack: $("player-back"),
-    playerForward: $("player-forward"),
-    playerSeek: $("player-seek"),
-    playerElapsed: $("player-elapsed"),
-    playerRemaining: $("player-remaining"),
-    playerSpeed: $("player-speed"),
-    playerChapters: $("player-chapters"),
-    playerChapterList: $("player-chapter-list"),
-    playerClose: $("player-close"),
+    form: document.getElementById("add-form"),
+    input: document.getElementById("video-url"),
+    addButton: document.getElementById("add-button"),
+    addLabel: document.getElementById("add-button-label"),
+    addTarget: document.getElementById("add-target"),
+    feedTabs: document.getElementById("feed-tabs"),
+    feedTabTemplate: document.getElementById("feed-tab-template"),
+    newFeed: document.getElementById("new-feed"),
+    editFeed: document.getElementById("edit-feed"),
+    feedHeading: document.getElementById("feed-heading"),
+    feedDescription: document.getElementById("feed-description"),
+    feedArt: document.getElementById("feed-art"),
+    feedArtImage: document.getElementById("feed-art-image"),
+    feedUrl: document.getElementById("feed-url"),
+    copyFeed: document.getElementById("copy-feed"),
+    copyLabel: document.getElementById("copy-feed-label"),
+    episodeList: document.getElementById("episode-list"),
+    episodeCount: document.getElementById("episode-count"),
+    libraryMeta: document.getElementById("library-meta"),
+    emptyState: document.getElementById("empty-state"),
+    template: document.getElementById("episode-template"),
+    toasts: document.getElementById("toasts"),
+    dialog: document.getElementById("confirm-dialog"),
+    dialogTitle: document.getElementById("confirm-title"),
+    feedDialog: document.getElementById("feed-dialog"),
+    feedForm: document.getElementById("feed-form"),
+    feedDialogTitle: document.getElementById("feed-dialog-title"),
+    feedDialogSubtitle: document.getElementById("feed-dialog-subtitle"),
+    feedTitleInput: document.getElementById("feed-title-input"),
+    feedDescriptionInput: document.getElementById("feed-description-input"),
+    feedArtwork: document.getElementById("feed-artwork"),
+    artworkPreview: document.getElementById("artwork-preview"),
+    artworkPreviewImage: document.getElementById("artwork-preview-image"),
+    artworkHint: document.getElementById("artwork-hint"),
+    clearArtwork: document.getElementById("clear-artwork"),
+    feedFormError: document.getElementById("feed-form-error"),
+    saveFeed: document.getElementById("save-feed"),
+    saveFeedLabel: document.getElementById("save-feed-label"),
+    cancelFeed: document.getElementById("cancel-feed"),
   };
 
-  const statusLabels = { queued: "Queued", working: "Processing", ready: "Ready", failed: "Failed" };
-  const videoHosts = [
-    "youtube.com", "youtu.be", "vimeo.com", "soundcloud.com", "twitch.tv", "dailymotion.com",
-    "bandcamp.com", "tiktok.com", "rumble.com", "bilibili.com", "nebula.tv",
-  ];
-  const kokoroLanguages = {
-    a: "American English", b: "British English", e: "Spanish", f: "French", h: "Hindi",
-    i: "Italian", j: "Japanese", p: "Portuguese", z: "Mandarin",
+  const statusLabels = {
+    queued: "Queued",
+    working: "Processing",
+    ready: "Ready",
+    failed: "Failed",
   };
-  const sampleArticle = {
-    title: "How to Do Great Work",
-    author: "Paul Graham",
-    site: "paulgraham.com",
-    date: "July 1, 2023",
-  };
-  const playbackRates = [0.8, 1, 1.2, 1.5, 1.75, 2];
-  const wordsPerMinute = 165;
 
   const defaultArtworkHint = "JPG or PNG up to 5 MB. Square, 1400 × 1400 works best.";
   const dateThisYear = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
   const dateWithYear = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
-  const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 
-  let state = { feeds: [], episodes: [], engines: [] };
-  let activeFeedID = readStorage("podmaker.activeFeed");
+  let state = { feeds: [], episodes: [] };
+  let activeFeedID = readActiveFeed();
   let pendingShare = readShareParams();
   let pollTimer = null;
   let copyLabelTimer = null;
@@ -122,28 +66,13 @@
   let savingFeed = false;
   let removeArtwork = false;
   let previewObjectURL = "";
-  let kindChoice = "";
-  let override = null;
-  let lastTemplateField = ui.intro;
-  const modelCache = new Map();
 
-  function readStorage(key) {
+  function readActiveFeed() {
     try {
-      return window.localStorage.getItem(key) || "";
+      return window.localStorage.getItem("podmaker.activeFeed") || "";
     } catch {
       return "";
     }
-  }
-
-  // Storage can be unavailable in private browsing; settings just won't persist.
-  function writeStorage(key, value) {
-    try {
-      if (value) {
-        window.localStorage.setItem(key, value);
-      } else {
-        window.localStorage.removeItem(key);
-      }
-    } catch {}
   }
 
   function readShareParams() {
@@ -195,7 +124,6 @@
         return;
       }
       ui.input.value = share.url;
-      renderComposer();
     }
 
     if (share.feedName && !feed) {
@@ -204,7 +132,19 @@
     }
     if (share.url) {
       const target = activeFeed();
-      toast(target ? `Ready to add to ${target.title}. Press ${ui.addLabel.textContent}.` : "Link ready. Create a feed first.");
+      toast(target ? `Ready to add to ${target.title}. Press Add episode.` : "Link ready. Create a feed first.");
+    }
+  }
+
+  function writeActiveFeed(id) {
+    try {
+      if (id) {
+        window.localStorage.setItem("podmaker.activeFeed", id);
+      } else {
+        window.localStorage.removeItem("podmaker.activeFeed");
+      }
+    } catch {
+      // Storage can be unavailable in private browsing; selection just won't persist.
     }
   }
 
@@ -220,8 +160,7 @@
       throw new Error(message || `Request failed (${response.status})`);
     }
     if (response.status === 204) return null;
-    const type = response.headers.get("Content-Type") || "";
-    return type.includes("json") ? response.json() : response.blob();
+    return response.json();
   }
 
   async function load({ silent = false } = {}) {
@@ -232,12 +171,10 @@
       state = {
         feeds: Array.isArray(data.feeds) ? data.feeds : [],
         episodes: Array.isArray(data.episodes) ? data.episodes : [],
-        engines: Array.isArray(data.engines) ? data.engines : [],
       };
       ensureActiveFeed();
       render();
       applyShareParams();
-      player.restore();
     } catch {
       if (!silent) {
         ui.feedHeading.textContent = "Feed unavailable";
@@ -256,7 +193,7 @@
   function ensureActiveFeed() {
     if (!state.feeds.some((feed) => feed.id === activeFeedID)) {
       activeFeedID = state.feeds.length > 0 ? state.feeds[0].id : "";
-      writeStorage("podmaker.activeFeed", activeFeedID);
+      writeActiveFeed(activeFeedID);
     }
   }
 
@@ -269,11 +206,12 @@
     renderFeedTabs();
     renderFeedCard();
     renderLibrary();
-    renderComposer();
   }
 
   function renderFeedTabs() {
-    const existing = new Map(Array.from(ui.feedTabs.children).map((node) => [node.dataset.feedId, node]));
+    const existing = new Map(
+      Array.from(ui.feedTabs.children).map((node) => [node.dataset.feedId, node])
+    );
     const seen = new Set();
 
     for (const feed of state.feeds) {
@@ -312,8 +250,7 @@
   function setActiveFeed(id) {
     if (!id || id === activeFeedID) return;
     activeFeedID = id;
-    override = null;
-    writeStorage("podmaker.activeFeed", id);
+    writeActiveFeed(id);
     render();
   }
 
@@ -391,435 +328,10 @@
     container.classList.add("has-image");
   }
 
-  /* Composer */
-
-  function classify(raw) {
-    const value = raw.trim();
-    if (!value) return { mode: "empty" };
-    if (!/\s/.test(value) && isWebURL(value)) {
-      const host = new URL(value).hostname.toLowerCase().replace(/^(www|m|music)\./, "");
-      const video = videoHosts.some((known) => host === known || host.endsWith(`.${known}`));
-      return { mode: "url", host, video };
-    }
-    return { mode: "text", words: value.split(/\s+/).length };
-  }
-
-  function narrationFor(feed) {
-    const base = feed ? feed.narration : null;
-    if (!base || !base.engine) return null;
-    return { ...base, ...(override || {}) };
-  }
-
-  function renderComposer() {
-    const input = classify(ui.input.value);
-    const narration = narrationFor(activeFeed());
-    const kind = input.mode === "text" ? "article" : kindChoice || (input.video ? "video" : "article");
-    const narrating = input.mode === "text" || (input.mode === "url" && kind === "article");
-
-    ui.form.dataset.mode = input.mode;
-    ui.titleRow.hidden = input.mode !== "text";
-    for (const button of ui.kindGroup.querySelectorAll("button")) {
-      button.setAttribute("aria-checked", String(input.mode === "url" && button.dataset.kind === kind));
-    }
-
-    ui.voiceChip.hidden = !narrating || !narration;
-    if (narration) {
-      ui.voiceChipLabel.textContent = `${describeVoice(narration.voice).name} · ${formatRate(narration.speed)}`;
-      ui.voiceChip.classList.toggle("is-custom", Boolean(override));
-      ui.voiceChip.title = override ? "Custom voice for this article" : "Feed's default voice. Change it for this article.";
-    }
-
-    let summary = "";
-    if (narrating && !narration) {
-      summary = "Narration is off on this server.";
-    } else if (input.mode === "text") {
-      const minutes = Math.max(1, Math.round(input.words / (wordsPerMinute * narration.speed)));
-      summary = `${input.words.toLocaleString()} words · about ${minutes} min`;
-    } else if (input.mode === "url") {
-      summary = input.host;
-    }
-    ui.summary.textContent = summary;
-
-    if (!adding) {
-      ui.addLabel.textContent =
-        input.mode === "text" ? "Narrate text" : input.mode === "url" ? (kind === "video" ? "Add video" : "Narrate article") : "Add episode";
-    }
-    ui.addButton.disabled = adding || (narrating && !narration);
-    autosize();
-  }
-
-  // Older Safari and Firefox lack field-sizing, so the box is grown by hand.
-  function autosize() {
-    ui.input.style.height = "auto";
-    ui.input.style.height = `${Math.min(ui.input.scrollHeight, 260)}px`;
-  }
-
-  ui.input.addEventListener("input", () => {
-    if (!ui.input.value.trim()) kindChoice = "";
-    renderComposer();
-  });
-
-  ui.input.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing) return;
-    const mode = classify(ui.input.value).mode;
-    if (event.metaKey || event.ctrlKey || mode === "url" || mode === "empty") {
-      event.preventDefault();
-      if (mode !== "empty") ui.form.requestSubmit();
-    }
-  });
-
-  ui.kindGroup.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-kind]");
-    if (!button) return;
-    kindChoice = button.dataset.kind;
-    renderComposer();
-  });
-
-  ui.kindGroup.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    const current = ui.kindGroup.querySelector('[aria-checked="true"]');
-    kindChoice = current && current.dataset.kind === "video" ? "article" : "video";
-    renderComposer();
-    ui.kindGroup.querySelector('[aria-checked="true"]').focus();
-  });
-
-  function setAdding(value) {
-    adding = value;
-    if (value) ui.addLabel.textContent = "Adding…";
-    renderComposer();
-  }
-
-  ui.form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (adding) return;
-
-    const feed = activeFeed();
-    if (!feed) {
-      toast("Create a feed first.", "error");
-      openFeedDialog("create");
-      return;
-    }
-    const input = classify(ui.input.value);
-    if (input.mode === "empty") {
-      ui.input.focus();
-      return;
-    }
-
-    const body = { feedId: feed.id };
-    const kind = input.mode === "text" ? "article" : kindChoice || (input.video ? "video" : "article");
-    if (input.mode === "text") {
-      body.text = ui.input.value;
-      body.title = ui.titleInput.value.trim();
-    } else {
-      body.kind = kind;
-      body.url = ui.input.value.trim();
-    }
-    if (kind === "article" && override) body.narration = override;
-
-    setAdding(true);
-    try {
-      const episode = await request("/api/episodes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      state.episodes = [episode, ...state.episodes.filter((item) => item.id !== episode.id)];
-      adjustFeedCount(feed.id, 1);
-      ui.input.value = "";
-      ui.titleInput.value = "";
-      kindChoice = "";
-      override = null;
-      render();
-      schedulePoll(1000);
-      toast(kind === "article" ? `Article queued for ${feed.title}.` : `Episode added to ${feed.title}.`);
-      ui.input.focus();
-    } catch (error) {
-      toast(error.message || "Couldn't add that.", "error");
-    } finally {
-      setAdding(false);
-    }
-  });
-
-  /* Voices */
-
-  function describeVoice(id) {
-    const match = /^([a-z])([fm])_([a-z0-9]+)$/i.exec(id || "");
-    if (match && kokoroLanguages[match[1].toLowerCase()]) {
-      return {
-        name: capitalize(match[3]),
-        detail: match[2].toLowerCase() === "f" ? "female" : "male",
-        group: kokoroLanguages[match[1].toLowerCase()],
-      };
-    }
-    const name = (id || "Voice").split(":")[0].replace(/[_-]+/g, " ");
-    return { name: capitalize(name), detail: "", group: "" };
-  }
-
-  function capitalize(text) {
-    return text.replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
-  }
-
-  function fillVoices(select, voices, selected) {
-    select.replaceChildren();
-    const groups = new Map();
-    for (const id of voices) {
-      const voice = describeVoice(id);
-      const option = new Option(voice.detail ? `${voice.name} (${voice.detail})` : voice.name, id);
-      if (!voice.group) {
-        select.append(option);
-        continue;
-      }
-      if (!groups.has(voice.group)) {
-        const group = document.createElement("optgroup");
-        group.label = voice.group;
-        groups.set(voice.group, group);
-      }
-      groups.get(voice.group).append(option);
-    }
-    // English first: that is what articles are usually written in.
-    const ordered = [...groups.entries()].sort(([a], [b]) => (b.includes("English") ? 1 : 0) - (a.includes("English") ? 1 : 0));
-    for (const [, group] of ordered) select.append(group);
-    if (selected && voices.includes(selected)) select.value = selected;
-  }
-
-  function loadModels(engineID) {
-    if (!modelCache.has(engineID)) {
-      const pending = request(`/api/engines/${encodeURIComponent(engineID)}/models`).catch((error) => {
-        modelCache.delete(engineID);
-        throw error;
-      });
-      modelCache.set(engineID, pending);
-    }
-    return modelCache.get(engineID);
-  }
-
-  function engine(id) {
-    return state.engines.find((item) => item.id === id) || null;
-  }
-
-  const sample = {
-    audio: new Audio(),
-    button: null,
-    url: "",
-
-    stop() {
-      this.audio.pause();
-      if (this.button) this.button.classList.remove("is-playing", "is-loading");
-      if (this.url) URL.revokeObjectURL(this.url);
-      this.button = null;
-      this.url = "";
-    },
-
-    async play(button, params) {
-      const again = this.button === button && button.classList.contains("is-playing");
-      this.stop();
-      if (again) return;
-      this.button = button;
-      button.classList.add("is-loading");
-      player.pause();
-      try {
-        const blob = await request("/api/narration/preview", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(params),
-        });
-        if (this.button !== button) return;
-        this.url = URL.createObjectURL(blob);
-        this.audio.src = this.url;
-        await this.audio.play();
-        button.classList.remove("is-loading");
-        button.classList.add("is-playing");
-      } catch (error) {
-        if (this.button === button) this.stop();
-        toast(error.message || "Couldn't play that voice.", "error");
-      }
-    },
-  };
-  sample.audio.addEventListener("ended", () => sample.stop());
-
-  /* Narration settings in the feed dialog */
-
-  async function setupNarration(narration) {
-    const enabled = state.engines.length > 0;
-    ui.narrationOff.hidden = enabled;
-    ui.narrationControls.hidden = !enabled;
-    ui.narrationFields.disabled = !enabled;
-    if (!enabled) return;
-
-    ui.engine.replaceChildren(...state.engines.map((item) => new Option(item.name, item.id)));
-    ui.engineField.hidden = state.engines.length < 2;
-    ui.engine.value = engine(narration.engine) ? narration.engine : state.engines[0].id;
-    ui.speed.value = String(narration.speed || 1);
-    ui.intro.value = narration.intro || "";
-    ui.outro.value = narration.outro || "";
-    renderSpeed(ui.speed, ui.speedValue);
-    renderTemplatePreview();
-    await fillModels(narration.model, narration.voice);
-  }
-
-  async function fillModels(model, voice) {
-    const engineID = ui.engine.value;
-    ui.model.disabled = true;
-    ui.voice.disabled = true;
-    ui.model.replaceChildren(new Option("Loading voices…", ""));
-    ui.voice.replaceChildren(new Option("Loading voices…", ""));
-    ui.price.textContent = "";
-    try {
-      const models = await loadModels(engineID);
-      if (ui.engine.value !== engineID) return;
-      ui.model.replaceChildren(...models.map((item) => new Option(item.name || item.id, item.id)));
-      const current = engine(engineID);
-      ui.model.value = models.some((item) => item.id === model) ? model : current.defaultModel;
-      if (!ui.model.value && models.length > 0) ui.model.value = models[0].id;
-      ui.model.disabled = false;
-      ui.modelField.hidden = models.length < 2;
-      ui.engineRow.hidden = ui.engineField.hidden && ui.modelField.hidden;
-      fillModelVoices(voice);
-    } catch (error) {
-      ui.model.replaceChildren(new Option(model || "Unavailable", model || ""));
-      ui.voice.replaceChildren(new Option(voice || "Unavailable", voice || ""));
-      ui.price.textContent = error.message || "Couldn't load voices from this engine.";
-    }
-  }
-
-  async function fillModelVoices(voice) {
-    const models = await loadModels(ui.engine.value);
-    const model = models.find((item) => item.id === ui.model.value);
-    const current = engine(ui.engine.value);
-    const voices = model ? model.voices : [];
-    fillVoices(ui.voice, voices, voices.includes(voice) ? voice : current.defaultVoice);
-    if (!ui.voice.value && voices.length > 0) ui.voice.value = voices[0];
-    ui.voice.disabled = voices.length === 0;
-    ui.price.textContent = priceHint(model, current);
-  }
-
-  function priceHint(model, current) {
-    if (!model) return "";
-    if (model.pricePerMillionChars > 0) {
-      const article = (model.pricePerMillionChars * 30000) / 1e6;
-      return `${money.format(model.pricePerMillionChars)} per million characters · about ${article < 0.01 ? "under 1¢" : money.format(article)} for a 5,000-word article`;
-    }
-    if (current.concurrency === 1) return "Runs on this server: free, and about as fast as the audio plays.";
-    return "Priced by audio length; see the provider for current rates.";
-  }
-
-  function renderSpeed(input, output) {
-    output.textContent = `${Number(input.value).toFixed(2)}×`;
-  }
-
-  function formatRate(rate) {
-    return `${Number(rate || 1).toFixed(2).replace(/\.?0+$/, "")}×`;
-  }
-
-  // Mirrors Render in internal/narrate/script.go.
-  function renderTemplate(template, vars) {
-    const fill = (text) => text.replace(/\{(\w+)\}/g, (match, name) => (name in vars ? vars[name] : match));
-    let out = "";
-    let rest = template;
-    for (;;) {
-      const open = rest.indexOf("[");
-      const close = open < 0 ? -1 : rest.indexOf("]", open);
-      if (close < 0) break;
-      out += fill(rest.slice(0, open));
-      const optional = rest.slice(open + 1, close);
-      const complete = [...optional.matchAll(/\{(\w+)\}/g)].every(
-        ([, name]) => !(name in vars) || vars[name].trim() !== ""
-      );
-      if (complete) out += fill(optional);
-      rest = rest.slice(close + 1);
-    }
-    return (out + fill(rest)).split(/\s+/).filter(Boolean).join(" ");
-  }
-
-  function renderTemplatePreview() {
-    const vars = { ...sampleArticle, feed: ui.feedTitleInput.value.trim() || "your feed" };
-    const intro = renderTemplate(ui.intro.value, vars);
-    const outro = renderTemplate(ui.outro.value, vars);
-    ui.templatePreview.textContent = `“${intro || "…"}” … the article … “${outro || "…"}”`;
-  }
-
-  ui.engine.addEventListener("change", () => fillModels("", ""));
-  ui.model.addEventListener("change", () => fillModelVoices(ui.voice.value));
-  ui.speed.addEventListener("input", () => renderSpeed(ui.speed, ui.speedValue));
-  for (const field of [ui.intro, ui.outro]) {
-    field.addEventListener("input", renderTemplatePreview);
-    field.addEventListener("focus", () => {
-      lastTemplateField = field;
-    });
-  }
-  ui.feedTitleInput.addEventListener("input", renderTemplatePreview);
-
-  ui.narrationFields.addEventListener("click", (event) => {
-    const token = event.target.closest(".token");
-    if (!token) return;
-    const field = lastTemplateField;
-    const start = field.selectionStart ?? field.value.length;
-    const end = field.selectionEnd ?? field.value.length;
-    field.setRangeText(token.dataset.token, start, end, "end");
-    field.focus();
-    renderTemplatePreview();
-  });
-
-  ui.preview.addEventListener("click", () => {
-    sample.play(ui.preview, {
-      engine: ui.engine.value,
-      model: ui.model.value,
-      voice: ui.voice.value,
-      speed: Number(ui.speed.value),
-    });
-  });
-
-  /* Voice override for a single article */
-
-  ui.voiceChip.addEventListener("click", async () => {
-    const narration = narrationFor(activeFeed());
-    if (!narration) return;
-    ui.overrideSpeed.value = String(narration.speed);
-    renderSpeed(ui.overrideSpeed, ui.overrideSpeedValue);
-    ui.overrideVoice.replaceChildren(new Option(describeVoice(narration.voice).name, narration.voice));
-    ui.voiceDialog.showModal();
-    try {
-      const models = await loadModels(narration.engine);
-      const model = models.find((item) => item.id === narration.model);
-      if (model) fillVoices(ui.overrideVoice, model.voices, narration.voice);
-    } catch (error) {
-      toast(error.message || "Couldn't load voices.", "error");
-    }
-  });
-
-  ui.overrideSpeed.addEventListener("input", () => renderSpeed(ui.overrideSpeed, ui.overrideSpeedValue));
-
-  ui.overridePreview.addEventListener("click", () => {
-    const narration = narrationFor(activeFeed());
-    sample.play(ui.overridePreview, {
-      engine: narration.engine,
-      model: narration.model,
-      voice: ui.overrideVoice.value,
-      speed: Number(ui.overrideSpeed.value),
-    });
-  });
-
-  ui.overrideReset.addEventListener("click", () => {
-    override = null;
-    ui.voiceDialog.close();
-    renderComposer();
-  });
-
-  ui.voiceDialog.addEventListener("close", () => {
-    sample.stop();
-    if (ui.voiceDialog.returnValue !== "apply") return;
-    const base = activeFeed().narration;
-    const voice = ui.overrideVoice.value;
-    const speed = Number(ui.overrideSpeed.value);
-    override = voice === base.voice && speed === base.speed ? null : { voice, speed };
-    renderComposer();
-  });
-
-  /* Episodes */
-
   function renderEpisodes(episodes) {
-    const nodes = new Map(Array.from(ui.episodeList.children).map((node) => [node.dataset.episodeId, node]));
+    const nodes = new Map(
+      Array.from(ui.episodeList.children).map((node) => [node.dataset.episodeId, node])
+    );
     const seen = new Set();
 
     for (const episode of episodes) {
@@ -837,36 +349,22 @@
     for (const [id, node] of nodes) {
       if (!seen.has(id)) node.remove();
     }
-    player.markEpisodes();
   }
 
   function wireEpisode(node, id) {
     node.querySelector(".btn-delete").addEventListener("click", () => removeEpisode(id));
     node.querySelector(".btn-retry").addEventListener("click", () => retryEpisode(id));
-    node.querySelector(".btn-play").addEventListener("click", () => {
-      const episode = state.episodes.find((item) => item.id === id);
-      if (episode) player.toggleEpisode(episode);
-    });
     node.querySelector(".episode__image").addEventListener("error", (event) => {
       node.dataset.imageFailed = event.currentTarget.src;
       node.classList.remove("has-image");
     });
   }
 
-  function statusText(episode) {
-    const progress = episode.progress;
-    if (episode.status === "working" && episode.kind === "article") {
-      return progress && progress.total > 0 ? `Narrating ${progress.done} / ${progress.total}` : "Reading article";
-    }
-    if (episode.status === "working") return "Downloading";
-    return statusLabels[episode.status] || episode.status;
-  }
-
   function updateEpisode(node, episode) {
     const title = episodeTitle(episode);
     node.dataset.status = episode.status;
-    node.dataset.kind = episode.kind || "video";
-    node.querySelector(".status-text").textContent = statusText(episode);
+
+    node.querySelector(".status-text").textContent = statusLabels[episode.status] || episode.status;
 
     const link = node.querySelector(".episode__link");
     link.textContent = title;
@@ -881,16 +379,8 @@
       formatDuration(episode.durationSeconds),
       episode.sizeBytes ? formatBytes(episode.sizeBytes) : "",
       formatDate(episode.published),
-    ];
-    if (episode.kind === "article" && episode.narration && episode.status !== "ready") {
-      meta.splice(1, 0, `${describeVoice(episode.narration.voice).name} · ${formatRate(episode.narration.speed)}`);
-    }
-    node.querySelector(".episode__meta").textContent = meta.filter(Boolean).join(" · ");
-
-    const bar = node.querySelector(".episode__progress");
-    const progress = episode.progress;
-    bar.hidden = !(episode.status === "working" && progress && progress.total > 0);
-    if (!bar.hidden) bar.style.setProperty("--progress", String(progress.done / progress.total));
+    ].filter(Boolean);
+    node.querySelector(".episode__meta").textContent = meta.join(" · ");
 
     const error = node.querySelector(".episode__error");
     if (episode.status === "failed" && episode.error) {
@@ -901,7 +391,15 @@
       error.hidden = true;
     }
 
-    node.querySelector(".btn-play").hidden = !(episode.status === "ready" && episode.mediaUrl);
+    const play = node.querySelector(".btn-play");
+    if (episode.status === "ready" && episode.mediaUrl) {
+      play.href = episode.mediaUrl;
+      play.hidden = false;
+    } else {
+      play.removeAttribute("href");
+      play.hidden = true;
+    }
+
     node.querySelector(".btn-retry").hidden = episode.status !== "failed";
 
     const image = node.querySelector(".episode__image");
@@ -916,14 +414,11 @@
     }
 
     node.querySelector(".btn-delete").setAttribute("aria-label", `Remove ${title}`);
-    node.querySelector(".btn-play").setAttribute("aria-label", `Play ${title}`);
   }
 
   function episodeTitle(episode) {
     if (episode.title) return episode.title;
-    if (episode.status === "queued" || episode.status === "working") {
-      return episode.kind === "article" ? "Fetching article…" : "Fetching video details…";
-    }
+    if (episode.status === "queued" || episode.status === "working") return "Fetching video details…";
     return episode.sourceUrl || "Untitled episode";
   }
 
@@ -935,14 +430,6 @@
     if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
     if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
     return `${seconds}s`;
-  }
-
-  function formatClock(totalSeconds) {
-    const total = Math.max(0, Math.floor(totalSeconds || 0));
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.floor((total % 3600) / 60);
-    const seconds = String(total % 60).padStart(2, "0");
-    return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
   }
 
   function formatBytes(bytes) {
@@ -960,7 +447,9 @@
   function formatDate(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "";
-    return date.getFullYear() === new Date().getFullYear() ? dateThisYear.format(date) : dateWithYear.format(date);
+    return date.getFullYear() === new Date().getFullYear()
+      ? dateThisYear.format(date)
+      : dateWithYear.format(date);
   }
 
   function adjustFeedCount(feedID, delta) {
@@ -970,7 +459,9 @@
 
   function schedulePoll(delay) {
     window.clearTimeout(pollTimer);
-    const active = state.episodes.some((episode) => episode.status === "queued" || episode.status === "working");
+    const active = state.episodes.some(
+      (episode) => episode.status === "queued" || episode.status === "working"
+    );
     const wait = typeof delay === "number" ? delay : document.hidden ? 30000 : active ? 2000 : 15000;
     pollTimer = window.setTimeout(() => load({ silent: true }), wait);
   }
@@ -989,6 +480,12 @@
       element.classList.add("is-leaving");
       window.setTimeout(() => element.remove(), 220);
     }, 4200);
+  }
+
+  function setAdding(value) {
+    adding = value;
+    ui.addButton.disabled = value;
+    ui.addLabel.textContent = value ? "Adding…" : "Add episode";
   }
 
   async function copyText(text) {
@@ -1027,7 +524,9 @@
     ui.dialog.showModal();
 
     return new Promise((resolve) => {
-      ui.dialog.addEventListener("close", () => resolve(ui.dialog.returnValue === "confirm"), { once: true });
+      ui.dialog.addEventListener("close", () => resolve(ui.dialog.returnValue === "confirm"), {
+        once: true,
+      });
     });
   }
 
@@ -1040,7 +539,6 @@
       await request(`/api/episodes/${encodeURIComponent(id)}`, { method: "DELETE" });
       state.episodes = state.episodes.filter((item) => item.id !== id);
       if (episode) adjustFeedCount(episode.feedId, -1);
-      player.forget(id);
       render();
       schedulePoll(1000);
       toast("Episode removed.");
@@ -1051,7 +549,9 @@
 
   async function retryEpisode(id) {
     try {
-      const episode = await request(`/api/episodes/${encodeURIComponent(id)}/retry`, { method: "POST" });
+      const episode = await request(`/api/episodes/${encodeURIComponent(id)}/retry`, {
+        method: "POST",
+      });
       state.episodes = state.episodes.map((item) => (item.id === episode.id ? episode : item));
       render();
       schedulePoll(1000);
@@ -1061,343 +561,44 @@
     }
   }
 
-  /* Player */
+  ui.form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (adding) return;
 
-  const player = {
-    episode: null,
-    chapters: [],
-    cues: [],
-    restored: false,
-    lastSave: 0,
-    dragging: false,
+    const feed = activeFeed();
+    if (!feed) {
+      toast("Create a feed first.", "error");
+      openFeedDialog("create");
+      return;
+    }
+    const url = ui.input.value.trim();
+    if (!url) {
+      ui.input.focus();
+      return;
+    }
 
-    open(episode, { autoplay = true } = {}) {
-      this.episode = episode;
-      this.chapters = [];
-      this.cues = [];
-      ui.audio.src = episode.mediaUrl;
-      ui.audio.playbackRate = Number(readStorage("podmaker.playbackRate")) || 1;
-      ui.playerTitle.textContent = episodeTitle(episode);
-      const feed = state.feeds.find((item) => item.id === episode.feedId);
-      const art = episode.imageUrl || (feed && feed.imageUrl) || "";
-      if (art) {
-        ui.playerArt.src = art;
-      } else {
-        ui.playerArt.removeAttribute("src");
-      }
-      this.renderSubtitle();
-      this.renderRate();
-      ui.player.hidden = false;
-      document.body.classList.add("has-player");
-      ui.playerChapters.hidden = true;
-      ui.playerChapterList.hidden = true;
-      ui.playerChapters.setAttribute("aria-expanded", "false");
-      writeStorage("podmaker.lastEpisode", episode.id);
-      this.loadExtras(episode);
-      this.setMediaSession(episode, art);
-      if (autoplay) ui.audio.play().catch(() => {});
-      this.markEpisodes();
-    },
-
-    toggleEpisode(episode) {
-      if (this.episode && this.episode.id === episode.id) {
-        this.toggle();
-        return;
-      }
-      sample.stop();
-      this.open(episode);
-    },
-
-    toggle() {
-      if (!this.episode) return;
-      if (ui.audio.paused) {
-        sample.stop();
-        ui.audio.play().catch(() => {});
-      } else {
-        ui.audio.pause();
-      }
-    },
-
-    pause() {
-      if (!ui.audio.paused) ui.audio.pause();
-    },
-
-    seekBy(seconds) {
-      if (!this.episode) return;
-      ui.audio.currentTime = Math.max(0, Math.min(ui.audio.duration || 0, ui.audio.currentTime + seconds));
-    },
-
-    close() {
-      this.savePosition();
-      ui.audio.pause();
-      ui.audio.removeAttribute("src");
-      ui.audio.load();
-      this.episode = null;
-      ui.player.hidden = true;
-      document.body.classList.remove("has-player");
-      writeStorage("podmaker.lastEpisode", "");
-      if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
-      this.markEpisodes();
-    },
-
-    forget(id) {
-      writeStorage(`podmaker.position.${id}`, "");
-      if (this.episode && this.episode.id === id) this.close();
-    },
-
-    // Reopen whatever was playing last, paused, so a reload resumes the queue.
-    restore() {
-      if (this.restored) return;
-      this.restored = true;
-      const id = readStorage("podmaker.lastEpisode");
-      const episode = state.episodes.find((item) => item.id === id && item.status === "ready" && item.mediaUrl);
-      if (episode) this.open(episode, { autoplay: false });
-    },
-
-    async loadExtras(episode) {
-      const [chapters, cues] = await Promise.all([
-        episode.chaptersUrl ? fetchJSON(episode.chaptersUrl).then((doc) => doc.chapters || []) : [],
-        episode.transcriptUrl ? fetchText(episode.transcriptUrl).then(parseVTT) : [],
-      ]);
-      if (this.episode !== episode) return;
-      this.chapters = chapters.filter((chapter) => typeof chapter.startTime === "number" && chapter.title);
-      this.cues = cues;
-      ui.playerChapters.hidden = this.chapters.length < 2;
-      ui.playerChapterList.replaceChildren(
-        ...this.chapters.map((chapter) => {
-          const item = document.createElement("li");
-          const button = document.createElement("button");
-          button.type = "button";
-          const title = document.createElement("span");
-          title.textContent = chapter.title;
-          const time = document.createElement("time");
-          time.textContent = formatClock(chapter.startTime);
-          button.append(title, time);
-          button.addEventListener("click", () => {
-            ui.audio.currentTime = chapter.startTime;
-            if (ui.audio.paused) ui.audio.play().catch(() => {});
-          });
-          item.append(button);
-          return item;
-        })
-      );
-      this.renderSubtitle();
-    },
-
-    currentChapterIndex() {
-      const now = ui.audio.currentTime;
-      let index = -1;
-      this.chapters.forEach((chapter, i) => {
-        if (chapter.startTime <= now + 0.25) index = i;
-      });
-      return index;
-    },
-
-    renderSubtitle() {
-      if (!this.episode) return;
-      const now = ui.audio.currentTime;
-      const cue = !ui.audio.paused && this.cues.find((item) => item.start <= now && now < item.end);
-      const chapter = this.chapters[this.currentChapterIndex()];
-      ui.playerSubtitle.classList.toggle("is-caption", Boolean(cue));
-      ui.playerSubtitle.textContent = cue
-        ? cue.text
-        : [chapter && chapter.title !== this.episode.title && chapter.title, this.episode.author]
-            .filter(Boolean)
-            .join(" · ") || "PodMaker";
-      const current = this.currentChapterIndex();
-      Array.from(ui.playerChapterList.children).forEach((item, i) => item.classList.toggle("is-current", i === current));
-    },
-
-    renderTime() {
-      const duration = Number.isFinite(ui.audio.duration) ? ui.audio.duration : this.episode.durationSeconds || 0;
-      ui.playerSeek.max = String(Math.floor(duration));
-      if (!this.dragging) ui.playerSeek.value = String(Math.floor(ui.audio.currentTime));
-      const at = this.dragging ? Number(ui.playerSeek.value) : ui.audio.currentTime;
-      ui.playerElapsed.textContent = formatClock(at);
-      ui.playerRemaining.textContent = `-${formatClock(duration - at)}`;
-    },
-
-    renderRate() {
-      ui.playerSpeed.textContent = formatRate(ui.audio.playbackRate);
-      ui.playerSpeed.setAttribute("aria-label", `Playback speed ${formatRate(ui.audio.playbackRate)}`);
-    },
-
-    cycleRate() {
-      const index = playbackRates.indexOf(ui.audio.playbackRate);
-      const next = playbackRates[(index + 1) % playbackRates.length];
-      ui.audio.playbackRate = next;
-      writeStorage("podmaker.playbackRate", String(next));
-      this.renderRate();
-    },
-
-    savePosition(force = true) {
-      if (!this.episode) return;
-      const now = Date.now();
-      if (!force && now - this.lastSave < 5000) return;
-      this.lastSave = now;
-      const at = ui.audio.currentTime;
-      const nearEnd = ui.audio.duration && at > ui.audio.duration - 15;
-      writeStorage(`podmaker.position.${this.episode.id}`, at > 5 && !nearEnd ? String(Math.floor(at)) : "");
-    },
-
-    resumePosition() {
-      if (!this.episode) return;
-      const saved = Number(readStorage(`podmaker.position.${this.episode.id}`));
-      if (saved > 0 && saved < (ui.audio.duration || Infinity) - 15) ui.audio.currentTime = saved;
-    },
-
-    markEpisodes() {
-      const id = this.episode ? this.episode.id : "";
-      const playing = Boolean(id) && !ui.audio.paused;
-      for (const node of ui.episodeList.children) {
-        const current = node.dataset.episodeId === id;
-        node.classList.toggle("is-current", current);
-        node.classList.toggle("is-playing", current && playing);
-        const label = node.querySelector(".btn-play__label");
-        if (label) label.textContent = current && playing ? "Pause" : current ? "Resume" : "Play";
-      }
-      ui.player.classList.toggle("is-playing", playing);
-      ui.playerToggle.setAttribute("aria-label", playing ? "Pause" : "Play");
-    },
-
-    setMediaSession(episode, art) {
-      if (!("mediaSession" in navigator)) return;
-      const feed = state.feeds.find((item) => item.id === episode.feedId);
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: episodeTitle(episode),
-        artist: episode.author || "",
-        album: feed ? feed.title : "PodMaker",
-        artwork: art ? [{ src: new URL(art, window.location.origin).href }] : [],
-      });
-    },
-
-    updatePositionState() {
-      if (!("mediaSession" in navigator) || !navigator.mediaSession.setPositionState) return;
-      if (!Number.isFinite(ui.audio.duration)) return;
-      try {
-        navigator.mediaSession.setPositionState({
-          duration: ui.audio.duration,
-          playbackRate: ui.audio.playbackRate,
-          position: Math.min(ui.audio.currentTime, ui.audio.duration),
-        });
-      } catch {}
-    },
-  };
-
-  async function fetchJSON(url) {
+    const targetFeedID = feed.id;
+    const targetFeedTitle = feed.title;
+    setAdding(true);
     try {
-      const response = await fetch(url, { credentials: "same-origin" });
-      return response.ok ? await response.json() : {};
-    } catch {
-      return {};
-    }
-  }
-
-  async function fetchText(url) {
-    try {
-      const response = await fetch(url, { credentials: "same-origin" });
-      return response.ok ? await response.text() : "";
-    } catch {
-      return "";
-    }
-  }
-
-  function parseVTT(text) {
-    const toSeconds = (stamp) => {
-      const parts = stamp.trim().split(" ")[0].split(":").map(Number);
-      return parts.reduce((total, part) => total * 60 + part, 0);
-    };
-    const cues = [];
-    for (const block of text.replace(/\r/g, "").split(/\n{2,}/)) {
-      const lines = block.split("\n");
-      const timing = lines.findIndex((line) => line.includes("-->"));
-      if (timing < 0) continue;
-      const [start, end] = lines[timing].split("-->").map(toSeconds);
-      const words = lines.slice(timing + 1).join(" ").trim();
-      if (words && Number.isFinite(start) && Number.isFinite(end)) cues.push({ start, end, text: words });
-    }
-    return cues;
-  }
-
-  ui.playerToggle.addEventListener("click", () => player.toggle());
-  ui.playerBack.addEventListener("click", () => player.seekBy(-15));
-  ui.playerForward.addEventListener("click", () => player.seekBy(30));
-  ui.playerSpeed.addEventListener("click", () => player.cycleRate());
-  ui.playerClose.addEventListener("click", () => player.close());
-  ui.playerChapters.addEventListener("click", () => {
-    const open = ui.playerChapterList.hidden;
-    ui.playerChapterList.hidden = !open;
-    ui.playerChapters.setAttribute("aria-expanded", String(open));
-  });
-  ui.playerSeek.addEventListener("input", () => {
-    player.dragging = true;
-    player.renderTime();
-  });
-  ui.playerSeek.addEventListener("change", () => {
-    player.dragging = false;
-    ui.audio.currentTime = Number(ui.playerSeek.value);
-  });
-
-  ui.audio.addEventListener("loadedmetadata", () => {
-    player.resumePosition();
-    player.renderTime();
-  });
-  ui.audio.addEventListener("timeupdate", () => {
-    if (!player.episode) return;
-    player.renderTime();
-    player.renderSubtitle();
-    player.savePosition(false);
-    player.updatePositionState();
-  });
-  for (const type of ["play", "pause"]) {
-    ui.audio.addEventListener(type, () => {
-      player.markEpisodes();
-      player.renderSubtitle();
-      player.savePosition();
-    });
-  }
-  ui.audio.addEventListener("ended", () => {
-    if (player.episode) writeStorage(`podmaker.position.${player.episode.id}`, "");
-    player.markEpisodes();
-  });
-  ui.audio.addEventListener("ratechange", () => player.updatePositionState());
-  window.addEventListener("pagehide", () => player.savePosition());
-
-  if ("mediaSession" in navigator) {
-    const handlers = {
-      play: () => player.toggle(),
-      pause: () => player.pause(),
-      seekbackward: (details) => player.seekBy(-(details.seekOffset || 15)),
-      seekforward: (details) => player.seekBy(details.seekOffset || 30),
-      seekto: (details) => {
-        ui.audio.currentTime = details.seekTime;
-      },
-    };
-    for (const [action, handler] of Object.entries(handlers)) {
-      try {
-        navigator.mediaSession.setActionHandler(action, handler);
-      } catch {}
-    }
-  }
-
-  document.addEventListener("keydown", (event) => {
-    if (!player.episode || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = event.target;
-    const typing = target.closest("input, textarea, select, [contenteditable]") && target.type !== "range";
-    if (typing || document.querySelector("dialog[open]")) return;
-    if (event.key === " " && !target.closest("button, a")) {
-      event.preventDefault();
-      player.toggle();
-    } else if (event.key === "ArrowLeft" && target.type !== "range") {
-      event.preventDefault();
-      player.seekBy(-15);
-    } else if (event.key === "ArrowRight" && target.type !== "range") {
-      event.preventDefault();
-      player.seekBy(30);
+      const episode = await request("/api/episodes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, feedId: targetFeedID }),
+      });
+      state.episodes = [episode, ...state.episodes.filter((item) => item.id !== episode.id)];
+      adjustFeedCount(targetFeedID, 1);
+      render();
+      schedulePoll(1000);
+      ui.input.value = "";
+      toast(`Episode added to ${targetFeedTitle}.`);
+      ui.input.focus();
+    } catch (error) {
+      toast(error.message || "Couldn't add that video.", "error");
+    } finally {
+      setAdding(false);
     }
   });
-
-  /* Feed dialog */
 
   ui.copyFeed.addEventListener("click", async () => {
     const feed = activeFeed();
@@ -1457,8 +658,8 @@
     ui.feedDialogTitle.textContent = mode === "create" ? "New feed" : "Edit feed";
     ui.feedDialogSubtitle.textContent =
       mode === "create"
-        ? "Give your new feed a name, a little context, and a voice."
-        : "Update how this feed looks in your podcast app and how its articles sound.";
+        ? "Give your new feed a name and a little context."
+        : "Update how this feed appears in your podcast app.";
     ui.clearArtwork.hidden = true;
     ui.artworkHint.textContent = defaultArtworkHint;
     setArtworkPreview("");
@@ -1471,14 +672,9 @@
         ui.clearArtwork.hidden = false;
         ui.artworkHint.textContent = "Current artwork. Choose a new image to replace it.";
       } else {
-        ui.artworkHint.textContent = "No custom artwork yet. The default cover is used.";
+        ui.artworkHint.textContent = "No custom artwork yet — episode artwork will be used.";
       }
     }
-
-    // A new feed starts from the active feed's voice, which is usually the
-    // one you already like.
-    const fallback = { engine: "", model: "", voice: "", speed: 1, intro: "", outro: "" };
-    setupNarration((feed && feed.narration) || fallback);
 
     ui.feedDialog.showModal();
     ui.feedTitleInput.focus();
@@ -1492,7 +688,11 @@
   function setSavingFeed(value) {
     savingFeed = value;
     ui.saveFeed.disabled = value;
-    ui.saveFeedLabel.textContent = value ? "Saving…" : feedDialogMode === "create" ? "Create feed" : "Save changes";
+    ui.saveFeedLabel.textContent = value
+      ? "Saving…"
+      : feedDialogMode === "create"
+        ? "Create feed"
+        : "Save changes";
   }
 
   ui.feedArtwork.addEventListener("change", () => {
@@ -1538,7 +738,6 @@
 
   ui.feedDialog.addEventListener("close", () => {
     revokePreviewURL();
-    sample.stop();
   });
 
   ui.feedForm.addEventListener("submit", async (event) => {
@@ -1558,31 +757,29 @@
     const file = ui.feedArtwork.files && ui.feedArtwork.files[0];
     if (file) data.append("artwork", file);
     if (removeArtwork) data.append("removeArtwork", "true");
-    if (state.engines.length > 0) {
-      data.append("narrationEngine", ui.engine.value);
-      if (ui.model.value) data.append("narrationModel", ui.model.value);
-      if (ui.voice.value) data.append("narrationVoice", ui.voice.value);
-      data.append("narrationSpeed", ui.speed.value);
-      data.append("narrationIntro", ui.intro.value);
-      data.append("narrationOutro", ui.outro.value);
-    }
 
     setSavingFeed(true);
     ui.feedFormError.hidden = true;
     try {
-      const path = feedDialogMode === "create" ? "/api/feeds" : `/api/feeds/${encodeURIComponent(editingFeedID)}`;
-      const feed = await request(path, { method: feedDialogMode === "create" ? "POST" : "PUT", body: data });
+      const path =
+        feedDialogMode === "create"
+          ? "/api/feeds"
+          : `/api/feeds/${encodeURIComponent(editingFeedID)}`;
+      const feed = await request(path, {
+        method: feedDialogMode === "create" ? "POST" : "PUT",
+        body: data,
+      });
 
       if (feedDialogMode === "create") {
         state.feeds.push(feed);
         activeFeedID = feed.id;
-        writeStorage("podmaker.activeFeed", feed.id);
+        writeActiveFeed(feed.id);
         toast(`Feed “${feed.title}” created.`);
       } else {
         state.feeds = state.feeds.map((item) => (item.id === feed.id ? feed : item));
         toast("Feed details saved.");
       }
-      override = null;
+
       ui.feedDialog.close();
       render();
     } catch (error) {

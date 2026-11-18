@@ -383,36 +383,3 @@ func TestBuildFallsBackToGenericDescription(t *testing.T) {
 		t.Fatalf("item author = %q, want channel author", f.Channel.Items[0].ITunesAuthor)
 	}
 }
-
-func TestBuildGivesPastedTextAStableNonPermalinkGUID(t *testing.T) {
-	ep := store.Episode{
-		ID:        "txt1",
-		Kind:      store.KindArticle,
-		Title:     "My notes",
-		Published: time.Now(),
-		Status:    store.StatusReady,
-		MediaFile: "txt1.mp3",
-		SizeBytes: 10,
-	}
-	data, err := Build([]store.Episode{ep}, testOption())
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if !strings.Contains(string(data), `<guid isPermaLink="false">podmaker:episode:txt1</guid>`) {
-		t.Fatalf("expected a stable episode GUID:\n%s", data)
-	}
-	if !strings.Contains(string(data), "<description>Narrated by PodMaker.</description>") {
-		t.Fatalf("expected the article description fallback:\n%s", data)
-	}
-	if f := parse(t, data); f.Channel.Items[0].Link != "https://pod.example.com/" {
-		t.Fatalf("link = %q", f.Channel.Items[0].Link)
-	}
-}
-
-func TestBuildKeepsSourceURLGUIDs(t *testing.T) {
-	ep := store.Episode{ID: "v", SourceURL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Published: time.Now(), Status: store.StatusReady, MediaFile: "v.mp3"}
-	data, _ := Build([]store.Episode{ep}, testOption())
-	if !strings.Contains(string(data), "<guid>https://www.youtube.com/watch?v=dQw4w9WgXcQ</guid>") {
-		t.Fatalf("existing GUIDs must not change:\n%s", data)
-	}
-}

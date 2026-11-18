@@ -18,19 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/carterworks/podmaker/internal/jobs"
+	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/store"
-	"github.com/carterworks/podmaker/internal/tts"
 )
 
 const testToken = "testtoken"
 
 func newTestServer(t *testing.T) (*Server, *store.Store, store.Feed) {
-	t.Helper()
-	return newTestServerWith(t)
-}
-
-func newTestServerWith(t *testing.T, engines ...tts.Engine) (*Server, *store.Store, store.Feed) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -49,14 +43,13 @@ func newTestServerWith(t *testing.T, engines ...tts.Engine) (*Server, *store.Sto
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	worker := jobs.New(st, logger, nil)
+	worker := download.New(st, "/nonexistent/yt-dlp", logger)
 	s, err := New(Config{
 		Author:        "Carter",
 		Email:         "carter@example.com",
 		Language:      "en-us",
 		Category:      "Technology",
 		PublicBaseURL: "https://pod.example.com",
-		Engines:       engines,
 	}, st, worker, logger)
 	if err != nil {
 		t.Fatal(err)

@@ -15,13 +15,8 @@ RUN BUILD_DATE="${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" && \
 
 FROM alpine:3.22
 ARG TARGETARCH
-ARG DEFUDDLE_VERSION=0.19.6
 
-RUN apk add --no-cache ca-certificates ffmpeg nodejs zlib \
-    && apk add --no-cache --virtual .npm npm \
-    && npm install --global --omit=dev --no-audit --no-fund "defuddle@${DEFUDDLE_VERSION}" \
-    && npm cache clean --force \
-    && apk del .npm \
+RUN apk add --no-cache ca-certificates ffmpeg zlib \
     && case "${TARGETARCH:-amd64}" in \
          amd64) ytdlp=yt-dlp_musllinux ;; \
          arm64) ytdlp=yt-dlp_musllinux_aarch64 ;; \

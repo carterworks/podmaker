@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e8">
-  <meta name="description" content="Turn videos and articles into private podcast feeds you host yourself.">
-  <title>PodMaker · Videos and articles, as a podcast</title>
+  <meta name="description" content="Turn YouTube videos into private podcast feeds you host yourself.">
+  <title>PodMaker · Your YouTube, as a podcast</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/styles.css">
   <script src="/assets/app.js" defer></script>
@@ -50,53 +50,32 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero__copy">
         <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Your own podcast station</p>
-        <h1 id="hero-title">Videos &amp; articles,<br>as a <em>podcast.</em></h1>
-        <p class="lede">Paste a video link, an article link, or the article itself. PodMaker turns it into a tidy MP3 and adds it to the feed you choose. Articles are read aloud in the voice you pick.</p>
+        <h1 id="hero-title">Your YouTube,<br>as a <em>podcast.</em></h1>
+        <p class="lede">Paste a video link. PodMaker pulls the audio, turns it into a tidy MP3, and adds it to the feed you choose.</p>
 
-        <form id="add-form" class="composer" data-mode="empty" novalidate>
-          <label class="sr-only" for="add-input">Video link, article link, or article text</label>
-          <div class="composer__field">
-            <svg class="composer__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <form id="add-form" class="add-form">
+          <label class="sr-only" for="video-url">YouTube video URL</label>
+          <div class="input-wrap">
+            <svg class="input-wrap__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
               <path d="M8.2 11.8a3.2 3.2 0 0 0 4.5 0l2.6-2.6a3.2 3.2 0 0 0-4.5-4.5L9.5 5.9"/>
               <path d="M11.8 8.2a3.2 3.2 0 0 0-4.5 0l-2.6 2.6a3.2 3.2 0 0 0 4.5 4.5l1.3-1.2"/>
             </svg>
-            <textarea id="add-input" name="input" rows="1" autocomplete="off" spellcheck="false"
-              placeholder="Paste a link, or the text of an article…" aria-describedby="add-hint"></textarea>
+            <input id="video-url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+              placeholder="https://youtube.com/watch?v=…" aria-describedby="add-hint">
           </div>
-          <div id="add-title-row" class="composer__title" hidden>
-            <label class="sr-only" for="add-title">Title</label>
-            <input id="add-title" type="text" maxlength="200" autocomplete="off" placeholder="Title (optional — taken from the first heading)">
-          </div>
-          <div class="composer__bar">
-            <div id="add-kind" class="segmented" role="radiogroup" aria-label="Treat this link as">
-              <button type="button" role="radio" data-kind="video" aria-checked="false">
-                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.6a.6.6 0 0 1 .9-.5l6.4 4.4a.6.6 0 0 1 0 1L5.9 12.9a.6.6 0 0 1-.9-.5V3.6Z"/></svg>
-                Video
-              </button>
-              <button type="button" role="radio" data-kind="article" aria-checked="false">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M6 7h4M6 9.5h4M6 12h2.5"/></svg>
-                Article
-              </button>
-            </div>
-            <span id="add-summary" class="composer__summary" aria-live="polite"></span>
-            <button id="add-voice" class="voice-chip" type="button" hidden aria-haspopup="dialog">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.2 7.6a4.8 4.8 0 0 0 9.6 0M8 12.4v2"/></svg>
-              <span id="add-voice-label">Voice</span>
-            </button>
-            <button id="add-button" class="btn-primary" type="submit">
-              <span id="add-button-label">Add episode</span>
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                <path d="M8 3v10M3 8h10"/>
-              </svg>
-            </button>
-          </div>
+          <button id="add-button" class="btn-primary" type="submit">
+            <span id="add-button-label">Add episode</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M8 3v10M3 8h10"/>
+            </svg>
+          </button>
         </form>
         <p id="add-hint" class="form-hint">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <rect x="3" y="7" width="10" height="7" rx="2"/>
             <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
           </svg>
-          <span>Adding to <strong id="add-target">your feed</strong> · Episodes are made on your server, one at a time.</span>
+          <span>Adding to <strong id="add-target">your feed</strong> · Downloads run on your server, one at a time.</span>
         </p>
       </div>
 
@@ -165,7 +144,7 @@
           </svg>
         </div>
         <h3>This feed is ready for its first episode.</h3>
-        <p>Paste a video link, an article link, or an article's text above. Switch feeds with the bar at the top, or create another feed.</p>
+        <p>Paste a YouTube link above. Switch feeds with the bar at the top, or create another feed.</p>
       </div>
     </section>
   </main>
@@ -173,7 +152,7 @@
   <footer class="footer">
     <div class="shell footer__inner">
       <p>PodMaker · self-hosted and private</p>
-      <p>MP3 audio · RSS feeds · no accounts · <kbd>Space</kbd> plays and pauses</p>
+      <p>MP3 audio · RSS feeds · no accounts</p>
     </div>
   </footer>
 
@@ -196,15 +175,11 @@
     <article class="episode" data-status="queued">
       <div class="episode__art">
         <div class="episode__art-fallback" aria-hidden="true">
-          <svg class="episode__icon-video" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <path d="M5 14v4M9 11v10M13 8v16M17 12v8M21 9v14M25 13v6M29 15v2"/>
-          </svg>
-          <svg class="episode__icon-article" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 4.5h11l5 5v18H8z"/><path d="M19 4.5v5h5M12 15h8M12 19.5h8M12 24h5"/>
           </svg>
         </div>
         <img class="episode__image" alt="" decoding="async">
-        <span class="episode__playing" aria-hidden="true"><span></span><span></span><span></span></span>
       </div>
       <div class="episode__body">
         <div class="episode__title-row">
@@ -215,15 +190,13 @@
           </span>
         </div>
         <p class="episode__meta"></p>
-        <div class="episode__progress" hidden><span class="episode__progress-fill"></span></div>
         <p class="episode__error" hidden></p>
       </div>
       <div class="episode__actions">
-        <button class="btn-play" type="button">
-          <svg class="btn-play__play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8a.7.7 0 0 1 1.06-.6l7.1 5.2a.7.7 0 0 1 0 1.2l-7.1 5.2a.7.7 0 0 1-1.06-.6V2.8Z"/></svg>
-          <svg class="btn-play__pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.2" height="11" rx="1"/><rect x="9.3" y="2.5" width="3.2" height="11" rx="1"/></svg>
-          <span class="btn-play__label">Play</span>
-        </button>
+        <a class="btn-play" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8a.7.7 0 0 1 1.06-.6l7.1 5.2a.7.7 0 0 1 0 1.2l-7.1 5.2a.7.7 0 0 1-1.06-.6V2.8Z"/></svg>
+          Play
+        </a>
         <button class="btn-retry" type="button">Retry</button>
         <button class="btn-delete" type="button" aria-label="Remove episode" title="Remove episode">
           <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -283,70 +256,6 @@
         </div>
       </div>
 
-      <fieldset id="narration-fields" class="narration">
-        <legend class="narration__legend">
-          <span class="eyebrow">Narration</span>
-          <span class="narration__lede">How articles in this feed are read aloud.</span>
-        </legend>
-
-        <p id="narration-off" class="narration__off" hidden>
-          Article narration is off. Point <code>TTS_LOCAL_URL</code> at a speech server, such as Kokoro-FastAPI, to turn it on.
-        </p>
-
-        <div id="narration-controls" class="narration__controls">
-          <div id="engine-row" class="field-row">
-            <label class="field" id="engine-field">
-              <span class="field__label">Engine</span>
-              <select id="narration-engine" name="narrationEngine"></select>
-            </label>
-            <label class="field" id="model-field">
-              <span class="field__label">Model</span>
-              <select id="narration-model" name="narrationModel"></select>
-            </label>
-          </div>
-          <p id="narration-price" class="field__hint"></p>
-
-          <div class="field">
-            <label class="field__label" for="narration-voice">Voice</label>
-            <div class="voice-row">
-              <select id="narration-voice" name="narrationVoice"></select>
-              <button id="narration-preview" class="preview-button" type="button" aria-label="Play a sample of this voice">
-                <svg class="preview-button__play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8a.7.7 0 0 1 1.06-.6l7.1 5.2a.7.7 0 0 1 0 1.2l-7.1 5.2a.7.7 0 0 1-1.06-.6V2.8Z"/></svg>
-                <span class="preview-button__label">Sample</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="field">
-            <span class="field__label field__label--split">
-              <label for="narration-speed">Speed</label>
-              <output id="narration-speed-value" for="narration-speed">1.00×</output>
-            </span>
-            <input id="narration-speed" name="narrationSpeed" type="range" min="0.5" max="2" step="0.05" value="1">
-          </div>
-
-          <label class="field">
-            <span class="field__label">Intro</span>
-            <textarea id="narration-intro" name="narrationIntro" rows="2" maxlength="1000"></textarea>
-          </label>
-          <label class="field">
-            <span class="field__label">Outro</span>
-            <textarea id="narration-outro" name="narrationOutro" rows="2" maxlength="1000"></textarea>
-          </label>
-          <div class="template-help">
-            <div class="token-row" role="group" aria-label="Insert a placeholder">
-              <button type="button" class="token" data-token="{title}">title</button>
-              <button type="button" class="token" data-token="{author}">author</button>
-              <button type="button" class="token" data-token="{site}">site</button>
-              <button type="button" class="token" data-token="{date}">date</button>
-              <button type="button" class="token" data-token="{feed}">feed</button>
-            </div>
-            <p class="field__hint">Text in [brackets] is skipped when a value inside it is missing. Leave a box empty for no intro or outro.</p>
-            <p class="template-preview"><span class="template-preview__label">Sounds like</span> <span id="template-preview"></span></p>
-          </div>
-        </div>
-      </fieldset>
-
       <p id="feed-form-error" class="form-error" role="alert" hidden></p>
 
       <div class="dialog__actions">
@@ -357,73 +266,6 @@
       </div>
     </form>
   </dialog>
-
-  <dialog id="voice-dialog" class="dialog" aria-labelledby="voice-dialog-title">
-    <form id="voice-form" method="dialog" class="dialog__panel">
-      <h2 id="voice-dialog-title">Voice for this article</h2>
-      <p>Only this article. The feed's defaults stay as they are.</p>
-      <div class="field">
-        <label class="field__label" for="override-voice">Voice</label>
-        <div class="voice-row">
-          <select id="override-voice"></select>
-          <button id="override-preview" class="preview-button" type="button" aria-label="Play a sample of this voice">
-            <svg class="preview-button__play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8a.7.7 0 0 1 1.06-.6l7.1 5.2a.7.7 0 0 1 0 1.2l-7.1 5.2a.7.7 0 0 1-1.06-.6V2.8Z"/></svg>
-            <span class="preview-button__label">Sample</span>
-          </button>
-        </div>
-      </div>
-      <div class="field">
-        <span class="field__label field__label--split">
-          <label for="override-speed">Speed</label>
-          <output id="override-speed-value" for="override-speed">1.00×</output>
-        </span>
-        <input id="override-speed" type="range" min="0.5" max="2" step="0.05" value="1">
-      </div>
-      <div class="dialog__actions dialog__actions--spread">
-        <button id="override-reset" type="button" class="link-button">Use feed default</button>
-        <span class="dialog__actions">
-          <button value="cancel" class="btn-ghost">Cancel</button>
-          <button id="override-apply" value="apply" class="btn-primary btn-primary--small">Use for this article</button>
-        </span>
-      </div>
-    </form>
-  </dialog>
-
-  <section id="player" class="player" aria-label="Player" hidden>
-    <audio id="player-audio" preload="metadata"></audio>
-    <div class="player__inner shell">
-      <div class="player__art"><img id="player-art" alt=""></div>
-      <div class="player__info">
-        <p id="player-title" class="player__title"></p>
-        <p id="player-subtitle" class="player__subtitle"></p>
-      </div>
-      <div class="player__transport">
-        <button id="player-back" class="player__button" type="button" aria-label="Back 15 seconds" title="Back 15 seconds (←)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/><text x="12" y="15.5" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui">15</text></svg>
-        </button>
-        <button id="player-toggle" class="player__button player__button--main" type="button" aria-label="Play">
-          <svg class="player__icon-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8a.7.7 0 0 1 1.06-.6l7.1 5.2a.7.7 0 0 1 0 1.2l-7.1 5.2a.7.7 0 0 1-1.06-.6V2.8Z"/></svg>
-          <svg class="player__icon-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.2" height="11" rx="1"/><rect x="9.3" y="2.5" width="3.2" height="11" rx="1"/></svg>
-        </button>
-        <button id="player-forward" class="player__button" type="button" aria-label="Forward 30 seconds" title="Forward 30 seconds (→)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/><text x="12" y="15.5" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui">30</text></svg>
-        </button>
-      </div>
-      <div class="player__timeline">
-        <span id="player-elapsed" class="player__time">0:00</span>
-        <input id="player-seek" class="player__seek" type="range" min="0" max="0" step="1" value="0" aria-label="Seek">
-        <span id="player-remaining" class="player__time">-0:00</span>
-      </div>
-      <div class="player__extras">
-        <button id="player-speed" class="player__pill" type="button" aria-label="Playback speed">1×</button>
-        <button id="player-chapters" class="player__pill" type="button" aria-expanded="false" aria-controls="player-chapter-list" hidden>Chapters</button>
-        <button id="player-close" class="player__button player__button--quiet" type="button" aria-label="Close player">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-        </button>
-      </div>
-    </div>
-    <ol id="player-chapter-list" class="player__chapters shell" hidden></ol>
-  </section>
 
   <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
 </body>

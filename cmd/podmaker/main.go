@@ -15,8 +15,6 @@ import (
 	"github.com/carterworks/podmaker/internal/buildinfo"
 	"github.com/carterworks/podmaker/internal/config"
 	"github.com/carterworks/podmaker/internal/download"
-	"github.com/carterworks/podmaker/internal/jobs"
-	"github.com/carterworks/podmaker/internal/narrate"
 	"github.com/carterworks/podmaker/internal/server"
 	"github.com/carterworks/podmaker/internal/store"
 )
@@ -57,25 +55,11 @@ func run(logger *slog.Logger) error {
 		logger.Info("normalized stored transcripts", "count", normalized)
 	}
 
-	worker := jobs.New(st, logger, map[store.Kind]jobs.Processor{
-		store.KindVideo:   download.New(st, cfg.YTDLP, logger).Processor(),
-		store.KindArticle: narrate.New(st, cfg.Engines, cfg.Defuddle, cfg.FFmpeg, logger).Processor(),
-	})
-	for _, tool := range []struct{ name, path string }{
-		{"yt-dlp", cfg.YTDLP}, {"defuddle", cfg.Defuddle}, {"ffmpeg", cfg.FFmpeg},
-	} {
-		if path, err := exec.LookPath(tool.path); err != nil {
-			logger.Warn(tool.name+" not found; episodes that need it will fail", "path", tool.path)
-		} else {
-			logger.Info("using "+tool.name, "path", path)
-		}
-	}
-	if len(cfg.Engines) == 0 {
-		logger.Info("article narration is off; set TTS_LOCAL_URL to turn it on")
-	}
-	for _, e := range cfg.Engines {
-		info := e.Info()
-		logger.Info("speech engine", "id", info.ID, "model", info.DefaultModel, "voice", info.DefaultVoice)
+	worker := download.New(st, cfg.YTDLP, logger)
+	if path, err := exec.LookPath(cfg.YTDLP); err != nil {
+		logger.Warn("yt-dlp not found; episode downloads will fail", "path", cfg.YTDLP)
+	} else {
+		logger.Info("using yt-dlp", "path", path)
 	}
 
 	srv, err := server.New(server.Config{
@@ -87,7 +71,6 @@ func run(logger *slog.Logger) error {
 		Version:       buildinfo.VersionString(),
 		Commit:        buildinfo.Commit,
 		BuildDate:     buildinfo.BuildDate,
-		Engines:       cfg.Engines,
 	}, st, worker, logger)
 	if err != nil {
 		return err
@@ -95,14 +78,18 @@ func run(logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	worker.Start(ctx)
+
 	queued, err := st.RequeueInterrupted()
 	if err != nil {
 		return fmt.Errorf("requeue interrupted downloads: %w", err)
 	}
+	for _, id := range queued {
+		worker.Enqueue(id)
+	}
 	if len(queued) > 0 {
 		logger.Info("requeued unfinished episodes", "count", len(queued))
 	}
-	worker.Start(ctx)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
